@@ -173,10 +173,10 @@
   });
   root.querySelectorAll('[data-view]').forEach(button=>button.addEventListener('click',()=>navigate(button.dataset.view)));
   root.querySelectorAll('[data-model]').forEach(button=>button.addEventListener('click',()=>{selected=keys[button.dataset.model];updateOverview()}));
-  root.querySelectorAll('[data-info]').forEach(button=>button.addEventListener('click',()=>{navigate(button.dataset.info);button.closest('details').open=false}));
+  root.querySelectorAll('[data-info]').forEach(button=>button.addEventListener('click',()=>{if(importPage){location.href='index.html#'+button.dataset.info;return;}navigate(button.dataset.info);button.closest('details').open=false}));
   root.addEventListener('keydown',event=>{if(event.key==='Escape')root.querySelector('.data-menu').open=false});
   const initial = location.hash.slice(1);
-  navigate(['forecast','spending','models','transactions'].includes(initial)?initial:'command');
+  navigate(['forecast','spending','models','transactions','details','quality','methods','evaluation','assistance'].includes(initial)?initial:'command');
   if (!importPage) {
     fetch(apiBase+'/api/runs/latest',{signal:AbortSignal.timeout(5000)})
       .then(response=>response.ok?response.json():null)
