@@ -84,13 +84,14 @@
     const [heading, description, text] = content[key];
     return title('DATA', heading, description) + `<section class="panel"><p>${escape(text)}</p></section>`;
   }
-  function navigate(next) {
+  function navigate(next, updateHistory=true) {
     if (importPage) {
       view='import';
       document.getElementById('command-view').hidden=true;
       document.getElementById('detail-view').hidden=true;
       return;
     }
+    if(updateHistory && location.hash.slice(1)!==next) history.pushState(null,'','#'+next);
     view=next;root.querySelectorAll('[data-view]').forEach(button=>{button.classList.toggle('active',button.dataset.view===view);button.setAttribute('aria-pressed',String(button.dataset.view===view))});
     document.getElementById('command-view').hidden=view!=='command';
     const detail=document.getElementById('detail-view');detail.hidden=view==='command';
@@ -146,7 +147,7 @@
       if (!response.ok) throw new Error(result.error || 'The analysis could not finish.');
       if (result.schema_version!==1 || !result.meta || !['transactions','metrics','errors','audit','forecasts'].every(key=>Array.isArray(result[key]))) throw new Error('Unsupported result format; expected schema version 1.');
       data=result; page=1; search=''; kind='All types';
-      refreshOverview(); navigate(view);
+      refreshOverview(); navigate(view,false);
       if (root.querySelector('#csv-import')) root.querySelector('#csv-import').open=false;
       status.setAttribute('role','status');
       status.textContent=data.meta.label+(restore?' · Restored saved analysis · ':' · Python analysis · ')+data.meta.transaction_count+' transactions · '+data.meta.covered_days+' covered days · '+data.meta.test_windows+' evaluation windows.'+(data.meta.excluded_outside_coverage?' '+data.meta.excluded_outside_coverage+' rows excluded outside selected coverage.':'');
@@ -175,14 +176,18 @@
   root.querySelectorAll('[data-model]').forEach(button=>button.addEventListener('click',()=>{selected=keys[button.dataset.model];updateOverview()}));
   root.querySelectorAll('[data-info]').forEach(button=>button.addEventListener('click',()=>{if(importPage){location.href='index.html#'+button.dataset.info;return;}navigate(button.dataset.info);button.closest('details').open=false}));
   root.addEventListener('keydown',event=>{if(event.key==='Escape')root.querySelector('.data-menu').open=false});
-  const initial = location.hash.slice(1);
-  navigate(['forecast','spending','models','transactions','details','quality','methods','evaluation','assistance'].includes(initial)?initial:'command');
+  const screenFromHash = () => {
+    const key=location.hash.slice(1);
+    return ['forecast','spending','models','transactions','details','quality','methods','evaluation','assistance'].includes(key)?key:'command';
+  };
+  navigate(screenFromHash(),false);
+  window.addEventListener('hashchange',()=>navigate(screenFromHash(),false));
   if (!importPage) {
     fetch(apiBase+'/api/runs/latest',{signal:AbortSignal.timeout(5000)})
       .then(response=>response.ok?response.json():null)
       .then(result=>{
         if (!result || result.schema_version!==1) return;
-        data=result; refreshOverview(); navigate(view);
+        data=result; refreshOverview(); navigate(view,false);
         status.textContent=data.meta.label+' · Loaded from saved analysis · '+data.meta.transaction_count+' transactions.';
       })
       .catch(()=>{status.textContent='Saved synthetic preview · Analysis service unavailable; please retry shortly.';});
