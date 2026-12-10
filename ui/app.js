@@ -75,7 +75,7 @@
   }
   function information(key) {
     const content = {
-      details: ['Data details', coverageLabel() + ' · ' + data.meta.covered_days + ' covered days', data.meta.transaction_count + ' transactions. ' + data.meta.label + '. Analysis runs locally; the forecast horizon is 14 days. No live bank accounts are connected.'],
+      details: ['Data details', coverageLabel() + ' · ' + data.meta.covered_days + ' covered days', data.meta.transaction_count + ' transactions. ' + data.meta.label + '. Python analyzes saved transactions; the forecast horizon is 14 days. No live bank accounts are connected.'],
       quality: ['Data quality', 'Validation and review status', 'The Python pipeline checks dates, finite amounts, transaction types, unresolved categories and possible duplicates. Actual bank statement reconciliation requires user verification; selected source: ' + data.meta.label + '.'],
       methods: ['Forecast methods', 'Three approaches on the same historical data', 'Recent-average baseline, linear regression and a small random forest predict category expenses for the next 14 days. Household totals sum category predictions. Features use only information available before each forecast.'],
       evaluation: ['Model evaluation', 'Chronological comparison and error analysis', data.meta.test_windows + ' nonoverlapping test windows compare MAE, RMSE and signed errors. Overlapping training labels are correlated. Synthetic performance does not establish real household accuracy. Full metrics and boundary audits are available in Model lab.'],
@@ -149,10 +149,10 @@
       refreshOverview(); navigate(view);
       if (root.querySelector('#csv-import')) root.querySelector('#csv-import').open=false;
       status.setAttribute('role','status');
-      status.textContent=data.meta.label+(restore?' · Restored from local database · ':' · Python analysis · ')+data.meta.transaction_count+' transactions · '+data.meta.covered_days+' covered days · '+data.meta.test_windows+' evaluation windows.'+(data.meta.excluded_outside_coverage?' '+data.meta.excluded_outside_coverage+' rows excluded outside selected coverage.':'');
+      status.textContent=data.meta.label+(restore?' · Restored saved analysis · ':' · Python analysis · ')+data.meta.transaction_count+' transactions · '+data.meta.covered_days+' covered days · '+data.meta.test_windows+' evaluation windows.'+(data.meta.excluded_outside_coverage?' '+data.meta.excluded_outside_coverage+' rows excluded outside selected coverage.':'');
     } catch(error) {
       status.setAttribute('role','alert');
-      const message=error.name==='AbortError'?'Analysis timed out.':error instanceof TypeError?'Cannot reach Python. Open start_backend.command (or run .venv/bin/python server.py), then retry.':error.message;
+      const message=error.name==='AbortError'?'Analysis timed out.':error instanceof TypeError?(apiBase?'Cannot reach Python. Open start_backend.command (or run .venv/bin/python server.py), then retry.':'The demo service is unavailable. Please retry shortly.'):error.message;
       status.textContent=message+' Previous dataset remains displayed ('+data.meta.label+').';
     } finally {
       clearTimeout(timeout); analyzing=false;
@@ -183,8 +183,8 @@
       .then(result=>{
         if (!result || result.schema_version!==1) return;
         data=result; refreshOverview(); navigate(view);
-        status.textContent=data.meta.label+' · Loaded from local database · '+data.meta.transaction_count+' transactions.';
+        status.textContent=data.meta.label+' · Loaded from saved analysis · '+data.meta.transaction_count+' transactions.';
       })
-      .catch(()=>{status.textContent='Saved synthetic preview · Python unavailable; use Import & Review to connect.';});
+      .catch(()=>{status.textContent='Saved synthetic preview · Analysis service unavailable; please retry shortly.';});
   }
 })();
