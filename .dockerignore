@@ -1,0 +1,11 @@
+.venv
+.git
+backups
+sources
+data
+reports
+__pycache__
+.pytest_cache
+*.db
+*.db-*
+*.pdf

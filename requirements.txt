@@ -1,0 +1,2 @@
+# Exact tested dependency set (including transitive dependencies).
+-r requirements.lock.txt

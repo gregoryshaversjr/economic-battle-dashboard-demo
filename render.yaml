@@ -1,0 +1,15 @@
+# Paid service: confirm the provider total before creating resources.
+services:
+  - type: web
+    name: economic-battle-demo
+    runtime: docker
+    plan: 0.5c-512mb
+    numInstances: 1
+    healthCheckPath: /api/health
+    envVars:
+      - key: DEMO_DATABASE_PATH
+        value: /data/battle.db
+    disk:
+      name: synthetic-demo-data
+      mountPath: /data
+      sizeGB: 1

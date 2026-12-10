@@ -1,0 +1,17 @@
+.venv/
+__pycache__/
+.pytest_cache/
+data/raw/
+data/processed/
+reports/private/
+*.pdf
+.local-server/
+
+# Local financial database and SQLite sidecars
+data/local/
+*.db
+*.db-*
+
+data/public-demo/
+
+release/
