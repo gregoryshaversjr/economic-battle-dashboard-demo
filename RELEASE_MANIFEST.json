@@ -18,7 +18,7 @@
   "app/src/budget_pdf.py": "33ed6edb288b8923adffe7bb561dea285e16d4a23e130701c62d1be0c96132f1",
   "app/src/database.py": "a62ac51377ccbfcde685776b7e3950128538e348558982b4411fddded9dd0796",
   "app/src/demo.py": "53ff1c18f0c534252e524e4daba6fc04375c8c7520364748ce2bedefa4ae4931",
-  "app/src/document_import.py": "da01f935ef60369ba79c1c8df26dd0a6c1c83474dab63d37d66f731b16c7b6b3",
+  "app/src/document_import.py": "b53d7776010f9113cacabf16a14dee04af74c1fc3c1c974ec408925a8d18b0f6",
   "app/src/forecasting.py": "89b2a7b8e60fd64dda9586d3f558433439ffc134e67b8d31c368c3f791329d9c",
   "app/src/ingestion.py": "19a2046a73db30def4b7202bbb0d3539495d194c237d604c6704408891dd1aeb",
   "app/src/local_review.py": "2d8217fe7deae356af513b86f013b52987d32f4759ba728a8f039f1debcf82f2",

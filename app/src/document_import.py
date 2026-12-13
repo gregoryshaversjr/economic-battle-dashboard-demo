@@ -88,7 +88,13 @@ def analyze_review(payload):
             if not label or row.get('kind') not in ['income','expense']:raise ValueError('Review every budget label and type.')
             if row['kind']=='income':label='Income - '+label
             lines.append(label+': $'+str(row.get('amount','')))
-        return parse_budget('\n'.join(lines),payload.get('budget_month'))
+        result=parse_budget('\n'.join(lines),payload.get('budget_month'))
+        if len(result['budget_rows'])!=len(rows):raise ValueError('Remove budget summary totals from the reviewed entries; use individual income and expense lines.')
+        for target,row in zip(result['budget_rows'],rows):
+            if row.get('category'):
+                if row['category'] not in CATEGORIES:raise ValueError('Choose a valid category for each budget entry.')
+                target['category']=row['category']
+        return result
     import pandas as pd
     result=analyze({'mode':'csv','csv':pd.DataFrame(rows).to_csv(index=False),'start':payload.get('start'),'end':payload.get('end'),'reviewed':True,'synthetic':False})
     result['meta'].update(source='pdf_upload',label='User-reviewed uploaded document',temporary_upload=True,document_reviewed=True)
