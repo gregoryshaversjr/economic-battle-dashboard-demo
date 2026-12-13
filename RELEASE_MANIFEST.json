@@ -5,7 +5,7 @@
   "config/requirements.txt": "dfffefb7ba25c5f76427a419df8b81373c21000cd1b07e5548ad0cd05e126915",
   "config/requirements.lock.txt": "b15478b26841b01d9a09d7e1c3a2ffd9334291edb610ac7be99a4d62b71b2232",
   "config/requirements-hosting.txt": "d2b7e458e7eecc545a68949dfa602305eb0cd3bc89aeeacc2aab292bd1bed19a",
-  "app/hosted_app.py": "9ea4b964754647a9691c5615b090eb8da460823280ac0a2745b2dcc5a8cc816a",
+  "app/hosted_app.py": "2792ecbb592bbee6f6bc6a498ed8a60e386de785b7d2235b81e73c0b163328e9",
   "ui/index.html": "8044d8356cfea0ccb90f05806d9a37419c2b9dff3c63da789eca909230df89f8",
   "ui/import.html": "c959b83258e3e197ad086acdfa90d1f0418344addeb8c0ed3e6ec83b32bf809c",
   "ui/styles.css": "fcd12f3b29bbc04b11c36bd40b98918aa215d310a85373a4d3b8a33d2f95c408",

@@ -163,7 +163,7 @@ def create_app(database_path=None):
                 PDF_FORM, text, count=1, flags=re.S)
             if removed != 1:
                 raise RuntimeError('Public import controls could not be safely removed')
-            text = text.replace('Add checked transactions to see your spending and forecasts.', 'Try sample data or upload a personal budget or supported statements for temporary analysis.')
+            text = text.replace('Add checked transactions to see your spending and forecasts.', 'Try fictional demo or upload a personal budget or supported statements for temporary analysis.')
             # document-review.js is included by the page template.
             content = text.encode()
         return reply('200 OK', content, (mimetypes.guess_type(name)[0] or 'application/octet-stream') + '; charset=utf-8')
