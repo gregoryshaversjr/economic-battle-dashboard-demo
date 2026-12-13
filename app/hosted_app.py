@@ -3,6 +3,8 @@ import json
 import mimetypes
 import os
 import threading
+import subprocess
+import sys
 from pathlib import Path
 from urllib.parse import unquote
 from src.database import latest_result, save_result
@@ -10,6 +12,8 @@ from src.service import analyze
 
 ROOT = Path(__file__).resolve().parents[1]
 UI = ROOT / 'ui'
+PDF_FORM = '<section class="panel"><h2>Upload statement PDFs</h2><p>Text-based Bank of America checking and Capital One statements only. Select enough statements for 113-730 continuous days. Budget summaries, scanned PDFs and encrypted PDFs are not supported.</p><form id="pdf-form"><label>Statement PDFs<input id="pdf-files" type="file" accept="application/pdf,.pdf" multiple required></label><p>Up to 12 PDFs, 60 pages and 4 MB combined. PDFs are sent to this server for temporary processing, then deleted. Results are kept only in this browser tab\'s session, separate from the shared demo. Categories are provisional; review the results. No account balance is predicted.</p><label><input id="pdf-confirm" type="checkbox" required> I consent to temporary PDF processing and confirm complete account coverage for these dates.</label><button class="action" id="analyze-pdf" type="submit">Analyze PDFs</button><button class="action" id="clear-pdf" type="button">Clear uploaded results</button></form><p><a href="index.html#forecast">View forecasts</a> or <a href="index.html#transactions">view transactions</a> after analysis.</p></section>'
+
 PUBLIC_FILES = {'index.html', 'import.html', 'styles.css', 'app.js', 'forecast-plan.js', 'demo-data.js', 'demo-transactions.csv'}
 
 
@@ -23,6 +27,8 @@ def create_app(database_path=None):
     if result['meta'].get('synthetic') is not True or result['meta'].get('source') != 'demo':
         raise RuntimeError('Public hosting requires a synthetic demo database')
 
+    upload_lock = threading.BoundedSemaphore(1)
+
     def app(environ, start_response):
         def reply(status, content, content_type='application/json; charset=utf-8'):
             raw = json.dumps(content, allow_nan=False).encode() if isinstance(content, dict) else content
@@ -32,6 +38,34 @@ def create_app(database_path=None):
             return [raw] if environ.get('REQUEST_METHOD') != 'HEAD' else []
         method = environ.get('REQUEST_METHOD', 'GET')
         route = unquote(environ.get('PATH_INFO', '/'))
+        if route == '/api/pdf' and method == 'POST':
+            origin = environ.get('HTTP_ORIGIN')
+            if origin and origin != environ.get('wsgi.url_scheme', 'https') + '://' + environ.get('HTTP_HOST', ''):
+                return reply('403 Forbidden', {'error': 'Upload from this website only.'})
+            if environ.get('CONTENT_TYPE', '').split(';')[0] != 'application/json':
+                return reply('415 Unsupported Media Type', {'error': 'Send a PDF upload request.'})
+            try:
+                length = int(environ.get('CONTENT_LENGTH', '0'))
+            except ValueError:
+                length = 0
+            if not 0 < length <= 5_600_000:
+                return reply('413 Payload Too Large', {'error': 'Choose PDFs totaling no more than 4 MB.'})
+            if not upload_lock.acquire(blocking=False):
+                return reply('503 Service Unavailable', {'error': 'PDF analysis is busy. Please retry shortly.'})
+            try:
+                raw = environ['wsgi.input'].read(length)
+                worker = subprocess.run([sys.executable, '-m', 'src.pdf_upload'], input=raw,
+                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, cwd=ROOT / 'app', timeout=50)
+                answer = json.loads(worker.stdout)
+                if 'error' in answer:
+                    return reply('422 Unprocessable Entity', {'error': answer['error']})
+                return reply('200 OK', answer['result'])
+            except subprocess.TimeoutExpired:
+                return reply('422 Unprocessable Entity', {'error': 'PDF analysis timed out. Try fewer or smaller statements.'})
+            except Exception:
+                return reply('422 Unprocessable Entity', {'error': 'Invalid PDF request or analysis could not finish.'})
+            finally:
+                upload_lock.release()
         if route == '/api/analyze' and method == 'POST':
             try:
                 length = int(environ.get('CONTENT_LENGTH', '0'))
@@ -60,10 +94,10 @@ def create_app(database_path=None):
             import re
             text = content.decode()
             text, removed = re.subn(r'<details id="csv-import".*?<!-- end-csv-import -->',
-                '<p class="notice">Public sample-data demo. Adding or editing personal transactions is disabled. Use the local application for your own data.</p>', text, count=1, flags=re.S)
+                PDF_FORM, text, count=1, flags=re.S)
             if removed != 1:
                 raise RuntimeError('Public import controls could not be safely removed')
-            text = text.replace('Add checked transactions to see your spending and forecasts.', 'Explore fictional sample data. No personal financial data is accepted.')
+            text = text.replace('Add checked transactions to see your spending and forecasts.', 'Try sample data or upload supported statement PDFs for temporary analysis.')
             content = text.encode()
         return reply('200 OK', content, (mimetypes.guess_type(name)[0] or 'application/octet-stream') + '; charset=utf-8')
     return app

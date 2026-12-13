@@ -175,18 +175,20 @@
   async function runAnalysis(payload, restore=false) {
     if (analyzing) return;
     analyzing = true;
-    root.querySelectorAll('#run-demo,#analyze-csv,#restore-analysis').forEach(button=>button.disabled=true);
+    root.querySelectorAll('#run-demo,#analyze-csv,#restore-analysis,#analyze-pdf').forEach(button=>button.disabled=true);
     status.setAttribute('role','status'); status.textContent='Loading analysis…';
     root.querySelector('.analysis-workspace')?.setAttribute('aria-busy','true');
     const controller = new AbortController();
     const timeout = setTimeout(()=>controller.abort(),120000);
     try {
-      const response = await fetch(apiBase+(restore?'/api/runs/latest':'/api/analyze'), restore?{signal:controller.signal}:{
+      const response = await fetch(apiBase+(restore?'/api/runs/latest':payload?.mode==='pdf'?'/api/pdf':'/api/analyze'), restore?{signal:controller.signal}:{
         method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal:controller.signal
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || 'The analysis could not finish.');
       if (result.schema_version!==1 || !result.meta || !['transactions','metrics','errors','audit','forecasts'].every(key=>Array.isArray(result[key]))) throw new Error('Unsupported result format; expected schema version 1.');
+      if (result.meta.source==='pdf_upload') sessionStorage.setItem('pdf-analysis',JSON.stringify(result));
+      else sessionStorage.removeItem('pdf-analysis');
       data=result; planEntries=[]; page=1; search=''; kind='All types';
       refreshOverview(); navigate(view,false);
       if (root.querySelector('#csv-import')) root.querySelector('#csv-import').open=false;
@@ -198,10 +200,22 @@
       status.textContent=message+' Previous dataset remains displayed ('+datasetLabel()+').' ;
     } finally {
       clearTimeout(timeout); analyzing=false;
-      root.querySelectorAll('#run-demo,#analyze-csv,#restore-analysis').forEach(button=>button.disabled=false);
+      root.querySelectorAll('#run-demo,#analyze-csv,#restore-analysis,#analyze-pdf').forEach(button=>button.disabled=false);
       root.querySelector('.analysis-workspace')?.setAttribute('aria-busy','false');
     }
   }
+  root.querySelector('#pdf-form')?.addEventListener('submit',async event=>{
+    event.preventDefault();
+    const files=[...root.querySelector('#pdf-files').files];
+    if (!files.length || files.length>12 || files.reduce((n,f)=>n+f.size,0)>4000000) {status.textContent='Choose 1-12 PDFs totaling no more than 4 MB.';return;}
+    try {
+      const encoded=await Promise.all(files.map(file=>new Promise((resolve,reject)=>{
+        const reader=new FileReader();reader.onload=()=>resolve({data:String(reader.result).split(',')[1]});reader.onerror=()=>reject(Error('File could not be read.'));reader.readAsDataURL(file);
+      })));
+      await runAnalysis({mode:'pdf',files:encoded,confirmed:root.querySelector('#pdf-confirm').checked});
+    } catch(error) {status.textContent=error.message;}
+  });
+  root.querySelector('#clear-pdf')?.addEventListener('click',()=>{sessionStorage.removeItem('pdf-analysis');location.href='import.html';});
   root.querySelector('#restore-analysis')?.addEventListener('click',()=>runAnalysis(null,true));
   root.querySelector('#run-demo')?.addEventListener('click',()=>runAnalysis({mode:'demo'}));
   root.querySelector('#analysis-form')?.addEventListener('submit',async event=>{
@@ -223,7 +237,10 @@
   };
   navigate(screenFromHash(),false);
   window.addEventListener('hashchange',()=>navigate(screenFromHash(),false));
-  if (!importPage) {
+  let uploaded=null;
+  try { uploaded=JSON.parse(sessionStorage.getItem('pdf-analysis')); } catch {}
+  if (uploaded?.meta?.source==='pdf_upload') {data=uploaded;refreshOverview();navigate(view,false);status.textContent='Your uploaded statements - temporary results in this tab. Review categories.';}
+  if (!importPage && !uploaded) {
     fetch(apiBase+'/api/runs/latest',{signal:AbortSignal.timeout(5000)})
       .then(response=>response.ok?response.json():null)
       .then(result=>{
