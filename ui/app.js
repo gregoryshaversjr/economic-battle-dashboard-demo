@@ -9,8 +9,8 @@
   const dateLabel = value => new Date(value + 'T00:00:00Z').toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'});
   const coverageLabel = () => dateLabel(data.meta.coverage_start) + ' – ' + dateLabel(data.meta.coverage_end);
   const forecastLabel = () => dateLabel(data.meta.forecast_start) + ' – ' + dateLabel(data.meta.forecast_end);
-  const datasetNotice = () => data.meta.source==='budget_pdf'?'Your monthly plan: review extracted amounts. This is not historical spending or a tested forecast.':data.meta.synthetic ? 'Sample data: fictional transactions. These results do not show how well forecasts work for your finances.' : 'Your statements: some categories still need review. No live bank connection.';
-  const datasetLabel = () => data.meta.synthetic ? 'Sample data · fictional transactions' : 'Your statements · review needed';
+  const datasetNotice = () => data.meta.source==='budget_pdf'?'Your monthly plan: review extracted amounts. This is not historical spending or a tested forecast.':data.meta.synthetic ? 'Fictional demo transactions. These results do not show how well forecasts work for your finances.' : 'Your statements: some categories still need review. No live bank connection.';
+  const datasetLabel = () => data.meta.synthetic ? 'Fictional demo transactions' : 'Your statements · review needed';
   const models = ['Recent average', 'Linear regression', 'Random forest'];
   const keys = {baseline: models[0], linear: models[1], forest: models[2]};
   let selected = models[2], view = 'command', page = 1, search = '', kind = 'All types';
@@ -117,7 +117,7 @@
       details: ['Your data', coverageLabel() + ' · ' + data.meta.covered_days + ' days of statements', data.meta.transaction_count + ' transactions. These dates describe the statements used, not a live account. Forecasts cover the 14 days immediately after the last included statement date.'],
       quality: ['Statement checks', 'What has been checked and what needs your review', 'We check dates, amounts, transaction types and possible duplicates. Automatic checks cannot confirm what every purchase was for or whether every account is included. Review unclear categories before relying on the totals.'],
       methods: ['How forecasts work', 'Three ways to estimate spending', 'Recent average uses your recent spending. Linear regression uses spending and calendar patterns. Random forest combines predictions from multiple decision trees. Each method estimates 14 days of spending, including fees and before refunds. Categories add up to the full forecast. Income and planned refunds are kept separate.'],
-      evaluation: ['Forecast testing', 'Comparing predictions with actual past spending', data.meta.test_windows + ' separate 14-day periods were tested. Average amount off (MAE) shows the average dollar difference, ignoring whether a prediction was too high or too low. See Forecast comparison for results and expandable technical details. Limited past results do not guarantee future accuracy. Sample-data results do not show how forecasts work for real households.'],
+      evaluation: ['Forecast testing', 'Comparing predictions with actual past spending', data.meta.test_windows + ' separate 14-day periods were tested. Average amount off (MAE) shows the average dollar difference, ignoring whether a prediction was too high or too low. See Forecast comparison for results and expandable technical details. Limited past results do not guarantee future accuracy. Demo results do not show how forecasts work for real households.'],
       verification: ['Review your results', 'What to check before using the results', 'Review transaction categories, account coverage and unusual amounts. Statement checks and model tests do not independently verify every purchase or guarantee future accuracy.']
     };
     let [heading, description, text] = content[key];
@@ -194,7 +194,7 @@
   }
   function refreshOverview() {
     if(data.meta.source==='budget_pdf') {root.querySelector('.top>.tag').textContent='YOUR BUDGET';return;}
-    root.querySelector('.top>.tag').textContent = data.meta.synthetic ? 'SAMPLE DATA' : (data.meta.source==='real_statement_pipeline'?'YOUR STATEMENTS · REVIEW NEEDED':'YOUR TRANSACTIONS');
+    root.querySelector('.top>.tag').textContent = data.meta.synthetic ? 'FICTIONAL DEMO' : (data.meta.source==='real_statement_pipeline'?'YOUR STATEMENTS · REVIEW NEEDED':'YOUR TRANSACTIONS');
     const summary = root.querySelector('#command-view .summaries');
     summary.innerHTML = cards([
       ['Total spent',money(data.meta.gross_expenses),'Before refunds · includes fees'],
@@ -211,9 +211,9 @@
       models.map(model=>'<div class="mini-stat"><span>'+escape(model)+'</span><strong>'+money(metric(model).MAE)+'</strong></div>').join('') +
       '<div class="foot">'+escape(datasetNotice())+'</div><details class="technical-details"><summary>Technical details</summary><div class="mini-stat"><span>Historical examples used</span><strong>'+data.meta.training_examples+'</strong></div><div class="muted">Overlapping labels are correlated; these are not independent samples.</div></details>';
     const recent = root.querySelector('#command-view .activity');
-    recent.innerHTML = '<div class="panel-head"><h2>Recent activity</h2><span class="idx">'+(data.meta.synthetic?'SAMPLE TRANSACTIONS':'YOUR TRANSACTIONS')+'</span></div>' +
+    recent.innerHTML = '<div class="panel-head"><h2>Recent activity</h2><span class="idx">'+(data.meta.synthetic?'DEMO TRANSACTIONS':'YOUR TRANSACTIONS')+'</span></div>' +
       [...data.transactions].sort((a,b)=>b.date.localeCompare(a.date)).slice(0,3).map(row=>'<div class="row"><span class="date">'+escape(row.date)+'</span><span>'+escape(row.description)+'<small>'+escape(rowCategory(row))+' / '+escape(kindLabel(row.kind))+' / '+escape(row.account)+'</small></span><span>'+money(row.amount)+'</span></div>').join('');
-    root.querySelector('#command-view .bottom span:first-child').textContent = data.meta.synthetic ? 'FICTIONAL SAMPLE DATA / NO LIVE ACCOUNTS' : 'YOUR STATEMENTS / REVIEW STILL NEEDED';
+    root.querySelector('#command-view .bottom span:first-child').textContent = data.meta.synthetic ? 'FICTIONAL DEMO / NO LIVE ACCOUNTS' : 'YOUR STATEMENTS / REVIEW STILL NEEDED';
     updateOverview();
   }
   const status = root.querySelector('#analysis-status');
@@ -296,6 +296,6 @@
         budgetProjection={days:14,income:0,expense:0}; data=result; planEntries=[]; refreshOverview(); navigate(view,false);
         status.textContent=datasetLabel()+' · Saved results · '+data.meta.transaction_count+' transactions.';
       })
-      .catch(()=>{status.textContent='Showing fictional sample data. Saved results could not be loaded; please retry.';});
+      .catch(()=>{status.textContent='Showing the fictional demo. Saved results could not be loaded; please retry.';});
   }
 })();
