@@ -278,8 +278,8 @@ def create_app(database_path=None):
             text=content.decode()
             text=re.sub(r'<button[^>]*id="run-demo"[^>]*>.*?</button>','',text)
             text=text.replace('Try fictional demo or upload','Upload')
-            text=text.replace('id="eb-concept"','id="eb-concept" style="visibility:hidden"')
-            text=text.replace('</body>','<script>if(window.BATTLE_DEMO?.meta?.source==="real_statement_pipeline")document.getElementById("eb-concept").style.visibility="visible";</script></body>')
+            if name=='index.html':
+                text=text.replace('id="eb-concept"','id="eb-concept" style="visibility:hidden"')
             content=text.encode()
         return reply('200 OK', content, (mimetypes.guess_type(name)[0] or 'application/octet-stream') + '; charset=utf-8')
     return app
