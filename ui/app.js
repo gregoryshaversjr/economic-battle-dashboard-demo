@@ -232,9 +232,11 @@
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || 'The analysis could not finish.');
+      if(result.review_required){window.DocumentReview.show(root,result,p=>runAnalysis(p));status.textContent='Review extracted data below. Forecasting has not run yet.';return;}
       if (result.schema_version!==1 || !result.meta || !['transactions','metrics','errors','audit','forecasts'].every(key=>Array.isArray(result[key]))) throw new Error('Unsupported result format; expected schema version 1.');
       if (['pdf_upload','budget_pdf'].includes(result.meta.source)) sessionStorage.setItem('pdf-analysis',JSON.stringify(result));
       else sessionStorage.removeItem('pdf-analysis');
+      root.querySelector('#document-review')?.remove();
       budgetProjection={days:14,income:0,expense:0}; data=result; planEntries=[]; page=1; search=''; kind='All types';
       refreshOverview(); navigate(view,false);
       if (root.querySelector('#csv-import')) root.querySelector('#csv-import').open=false;

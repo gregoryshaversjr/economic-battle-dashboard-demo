@@ -1,0 +1,28 @@
+/* Review proposed financial records before analysis. Never trusts OCR as verified data. */
+window.DocumentReview = (()=>{
+ const escape=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+ function show(root,result,submit){
+  root.querySelector('#document-review')?.remove();
+  const box=document.createElement('section');box.id='document-review';box.className='panel';
+  let rows=result.records||[],budget=result.review_kind==='budget';
+  box.innerHTML='<h2>Review extracted data</h2><p>'+escape(result.message||'OCR may misread amounts. Review every row before continuing.')+'</p><p>'+(result.ocr_used?'OCR was used.':'Selectable PDF text was read.')+'</p><label>Document contents<select id="review-document-kind"><option value="history">Actual spending history</option><option value="budget">Monthly budget plan</option></select></label><label>Budget month<input id="review-document-month" type="month"></label><label>Coverage start<input id="review-document-start" type="date" value="'+escape(result.coverage_start)+'"></label><label>Coverage end<input id="review-document-end" type="date" value="'+escape(result.coverage_end)+'"></label><p>Rows are suggestions. The original line is shown when available. Correct amount columns and payment types; remove balances and totals. Add missing entries. Do not turn a monthly plan into invented transactions.</p><div id="document-rows"></div><button type="button" class="action" id="document-add">Add missing row</button><p id="document-review-count"></p><details><summary>Unparsed lines requiring attention</summary><pre id="document-unparsed"></pre></details><label><input id="document-review-confirm" type="checkbox"> I checked all rows against the PDF, corrected missing or misread entries, and verified dates and complete coverage.</label><button type="button" class="action" id="document-analyze">Use reviewed data</button><p id="document-review-error" role="alert"></p>';
+  root.querySelector('.analysis-workspace').append(box);
+  box.querySelector('#review-document-kind').value=budget?'budget':'history';
+  box.querySelector('#review-document-month').value=result.budget_month||root.querySelector('#budget-month')?.value||'';
+  box.querySelector('#document-unparsed').textContent=(result.unparsed_lines||[]).join('\n')||'No unparsed dated lines reported. This does not guarantee completeness.';
+  const capture=()=>{rows=[...box.querySelectorAll('[data-document-row]')].map(el=>({date:el.querySelector('[data-field="date"]').value,description:el.querySelector('[data-field="description"]').value,amount:el.querySelector('[data-field="amount"]').value,kind:el.querySelector('[data-field="kind"]').value,category:el.querySelector('[data-field="category"]').value,account:el.querySelector('[data-field="account"]').value,source_line:el.querySelector('small').textContent}));};
+  const render=()=>{
+   box.querySelector('#document-rows').innerHTML=rows.map((row,i)=>'<fieldset data-document-row="'+i+'"><legend>Entry '+(i+1)+'</legend><label>Date<input data-field="date" type="date" value="'+escape(row.date)+'"></label><label>Description or budget label<input data-field="description" value="'+escape(row.description||row.label)+'"></label><label>Amount ($)<input data-field="amount" type="number" min="0" step="0.01" value="'+escape(row.amount)+'"></label><label>Type<select data-field="kind">'+(budget?['expense','income']:(result.types||['purchase','fee','income','refund','transfer','card_payment','withdrawal'])).map(t=>'<option'+(t===row.kind?' selected':'')+'>'+t+'</option>').join('')+'</select></label><label>Category<select data-field="category">'+(result.categories||['Housing','Utilities','Groceries','Transport','Dining','Other','Fees']).map(c=>'<option'+(c===row.category?' selected':'')+'>'+escape(c)+'</option>').join('')+'</select></label><label>Account alias<input data-field="account" value="'+escape(row.account||'Uploaded account')+'"></label><small>'+escape(row.source_line||'')+'</small><button type="button" class="action" data-delete="'+i+'">Remove entry</button></fieldset>').join('');
+   box.querySelectorAll('[data-delete]').forEach(b=>b.addEventListener('click',()=>{capture();rows.splice(Number(b.dataset.delete),1);render();}));box.querySelector('#document-review-count').textContent=rows.length+' entries to review';
+  };
+  box.querySelector('#review-document-kind').addEventListener('change',()=>{capture();budget=box.querySelector('#review-document-kind').value==='budget';render();});
+  box.querySelector('#document-add').addEventListener('click',()=>{capture();rows.push({date:'',description:'',amount:'',kind:budget?'expense':'purchase',category:'Other',account:'Uploaded account'});render();});
+  box.querySelector('#document-analyze').addEventListener('click',()=>{
+   capture();const message=box.querySelector('#document-review-error');
+   if(!box.querySelector('#document-review-confirm').checked){message.textContent='Review the extracted data and confirm before continuing.';return;}
+   if(!rows.length||rows.some(r=>!r.description.trim()||r.amount===''||!/^\d+(\.\d{1,2})?$/.test(r.amount)||(!budget&&!r.date))){message.textContent='Each entry needs a description, valid nonnegative amount and (for history) a date.';return;}
+   submit({mode:'pdf',confirmed:true,review_confirmed:true,review_kind:budget?'budget':'history',budget_month:box.querySelector('#review-document-month').value,start:box.querySelector('#review-document-start').value,end:box.querySelector('#review-document-end').value,review_records:rows});
+  });render();
+ }
+ return {show};
+})();
