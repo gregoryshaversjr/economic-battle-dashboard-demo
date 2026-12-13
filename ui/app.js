@@ -118,7 +118,7 @@
       quality: ['Statement checks', 'What has been checked and what needs your review', 'We check dates, amounts, transaction types and possible duplicates. Automatic checks cannot confirm what every purchase was for or whether every account is included. Review unclear categories before relying on the totals.'],
       methods: ['How forecasts work', 'Three ways to estimate spending', 'Recent average uses your recent spending. Linear regression uses spending and calendar patterns. Random forest combines predictions from multiple decision trees. Each method estimates 14 days of spending, including fees and before refunds. Categories add up to the full forecast. Income and planned refunds are kept separate.'],
       evaluation: ['Forecast testing', 'Comparing predictions with actual past spending', data.meta.test_windows + ' separate 14-day periods were tested. Average amount off (MAE) shows the average dollar difference, ignoring whether a prediction was too high or too low. See Forecast comparison for results and expandable technical details. Limited past results do not guarantee future accuracy. Sample-data results do not show how forecasts work for real households.'],
-      assistance: ['How AI was used', 'AI helped build this application', 'AI helped write substantial parts of the application, forecasting code, tests and documentation. People still need to check categories, account coverage and the results. AI assistance does not independently verify your finances.']
+      verification: ['Review your results', 'What to check before using the results', 'Review transaction categories, account coverage and unusual amounts. Statement checks and model tests do not independently verify every purchase or guarantee future accuracy.']
     };
     let [heading, description, text] = content[key];
     if(data.meta.source==='real_statement_pipeline' && key==='quality') text += ' '+data.meta.reconciliation_passed+' of '+data.meta.reconciliation_checks+' statement amount checks passed. '+data.meta.classification_review_rows+' transactions still need a category or type check. American Express file completeness was confirmed by you; independent statement totals were not available for those files.';
@@ -281,7 +281,7 @@
   root.addEventListener('keydown',event=>{if(event.key==='Escape')root.querySelector('.data-menu').open=false});
   const screenFromHash = () => {
     const key=location.hash.slice(1);
-    return ['forecast','spending','models','transactions','details','quality','methods','evaluation','assistance'].includes(key)?key:'command';
+    return ['forecast','spending','models','transactions','details','quality','methods','evaluation','verification'].includes(key)?key:'command';
   };
   navigate(screenFromHash(),false);
   window.addEventListener('hashchange',()=>navigate(screenFromHash(),false));
