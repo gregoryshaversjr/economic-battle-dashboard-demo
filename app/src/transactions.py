@@ -3,7 +3,14 @@ import numpy as np
 import pandas as pd
 
 TYPES = {'purchase', 'fee', 'income', 'transfer', 'card_payment', 'withdrawal', 'refund'}
-CATEGORIES = ['Housing', 'Utilities', 'Groceries', 'Transport', 'Dining', 'Other', 'Fees']
+CATEGORIES = ['Housing', 'Utilities', 'Groceries', 'Transport', 'Dining', 'Other', 'Fees', 'Insurance', 'Business', 'Donations', 'Travel & Vacation', 'Shopping', 'Pet Services', 'Auto Loan', 'Mortgage', 'Pool Loan', 'Taxes']
+# Load user-created local categories; public hosted containers have no local data.
+from pathlib import Path
+import json
+_custom_path=Path(__file__).resolve().parents[2]/'data/local/custom_categories.json'
+if _custom_path.exists():
+    for _name in json.loads(_custom_path.read_text()):
+        if isinstance(_name,str) and _name not in CATEGORIES:CATEGORIES.append(_name)
 RULES = [('rent', 'Housing'), ('electric', 'Utilities'), ('grocery', 'Groceries'),
          ('fuel', 'Transport'), ('restaurant', 'Dining')]
 

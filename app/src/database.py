@@ -3,7 +3,7 @@ import json
 import sqlite3
 from pathlib import Path
 
-DEFAULT_PATH = Path(__file__).resolve().parents[1] / 'data' / 'local' / 'battle.db'
+DEFAULT_PATH = Path(__file__).resolve().parents[2] / 'data' / 'local' / 'battle.db'
 
 
 def connect(path=DEFAULT_PATH):

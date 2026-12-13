@@ -9,21 +9,31 @@
   const dateLabel = value => new Date(value + 'T00:00:00Z').toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'});
   const coverageLabel = () => dateLabel(data.meta.coverage_start) + ' – ' + dateLabel(data.meta.coverage_end);
   const forecastLabel = () => dateLabel(data.meta.forecast_start) + ' – ' + dateLabel(data.meta.forecast_end);
-  const datasetNotice = () => data.meta.synthetic ? 'SYNTHETIC DATA — fictional transactions; no real household accuracy claim.' : 'USER-PROVIDED DATA — user-reviewed; not independently verified. No live account connection.';
+  const datasetNotice = () => data.meta.synthetic ? 'Sample data: fictional transactions. These results do not show how well forecasts work for your finances.' : 'Your statements: some categories still need review. No live bank connection.';
+  const datasetLabel = () => data.meta.synthetic ? 'Sample data · fictional transactions' : 'Your statements · review needed';
   const models = ['Recent average', 'Linear regression', 'Random forest'];
   const keys = {baseline: models[0], linear: models[1], forest: models[2]};
   let selected = models[2], view = 'command', page = 1, search = '', kind = 'All types';
   const money = value => new Intl.NumberFormat('en-US', {style:'currency', currency:'USD'}).format(Number(value));
   const escape = value => String(value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  let planEntries = [];
+  const categoryLabel = category => category === 'Other' ? 'Spending — uncategorized' : (category === 'Household total' ? 'All categories' : category);
+  const modelNote = model => ({'Recent average':'Based on recent spending','Linear regression':'Uses spending and calendar patterns','Random forest':'Combines predictions from multiple decision trees'})[model];
+  const kindLabel = kind => ({purchase:'Purchase',fee:'Fee',income:'Income',transfer:'Transfer',card_payment:'Card payment',refund:'Refund',withdrawal:'Withdrawal / installment'})[kind] || kind;
+  const rowCategory = row => row.category === 'Other' && !['purchase','fee'].includes(row.kind) ? 'Not categorized' : categoryLabel(row.category);
   const total = model => Number(data.forecasts.find(row => row.category === 'Household total')[model]);
   const metric = (model, category = 'Household total') => data.metrics.find(row => row.model === model && row.category === category);
   const cards = items => `<div class="summaries">${items.map(([label,value,note])=>`<article class="stat"><div class="label">${escape(label)}</div><div class="value">${escape(value)}</div><div class="muted">${escape(note)}</div></article>`).join('')}</div>`;
-  const title = (code, name, description) => `<header class="page-title"><div class="eyebrow">HOUSEHOLD INTELLIGENCE</div><h1>${escape(name)}</h1><div class="muted">${escape(description)}</div></header><div class="notice">${escape(datasetNotice())}</div>`;
+  const title = (code, name, description) => `<header class="page-title"><div class="eyebrow">YOUR MONEY</div><h1>${escape(name)}</h1><div class="muted">${escape(description)}</div></header><div class="notice">${escape(datasetNotice())}</div>`;
   function bars(items) {
     const maximum = Math.max(1, ...items.map(item => Number(item[1])));
-    return `<div class="bars">${items.map(([label,value])=>`<div class="bar"><div class="bar-label"><span>${escape(label)}</span><span>${money(value)}</span></div><div class="track"><div class="fill" style="width:${Math.max(0, Number(value)/maximum*100)}%"></div></div></div>`).join('')}</div>`;
+    const review=window.BattlePlan.reviewStatus(items);
+    return `<div class="bars">${items.map(([label,value])=>{
+      const flagged=label==='Other' && Number(value)>0;
+      return `<div class="bar${flagged?' bar--review':''}${flagged&&review.priority?' bar--priority':''}"><div class="bar-label"><span>${escape(categoryLabel(label))}${flagged?'<span class="review-badge">Needs review</span>':''}</span><span>${money(value)}</span></div><div class="track"><div class="fill" style="width:${Math.max(0, Number(value)/maximum*100)}%"></div></div>${flagged?`<div class="review-note">${review.percent}% of this total needs a specific category.${review.priority?' More than half is uncategorized — review these transactions first.':''}</div>`:''}</div>`;
+    }).join('')}</div>`;
   }
-  const modelSelect = () => `<label>Forecast model<select id="model-select">${models.map(model=>`<option${model===selected?' selected':''}>${escape(model)}</option>`).join('')}</select></label>`;
+  const modelSelect = () => `<label>Forecast method<select id="model-select">${models.map(model=>`<option${model===selected?' selected':''}>${escape(model)}</option>`).join('')}</select></label>`;
   function forecastBars() {return bars(data.forecasts.filter(row=>row.category!=='Household total').map(row=>[row.category,Number(row[selected])]));}
   function updateOverview() {
     root.querySelectorAll('[data-total]').forEach(el => el.textContent = money(total(selected)));
@@ -32,56 +42,87 @@
     root.querySelector('[data-bars]').innerHTML = forecastBars();
   }
   function forecast() {
-    return title('02','Expense forecast',forecastLabel() + ' · 14-day category totals') +
-      cards(models.map(model=>[model,money(total(model)),'Forecast gross purchases + fees'])) +
-      `<section class="panel"><div class="panel-head"><h2>Forecast by category</h2><span class="idx">NEXT 14 DAYS</span></div><div class="controls">${modelSelect()}</div><div id="forecast-bars">${forecastBars()}</div></section>`+
-      `<section class="panel section-gap"><h2>Income scenario</h2><div class="controls"><label>Expected 14-day income ($)<input id="income" type="number" min="0" step="50" value="0"></label></div><div id="scenario" aria-live="polite"></div><div class="foot">Income minus gross forecast expenses. Excludes debt, refunds and cash use; not an available-balance calculation.</div></section>`;
+    return title('02','Spending forecast',forecastLabel() + ' · Expected spending for these 14 days') +
+      cards(models.map(model=>[model,money(total(model)),'Before refunds · includes fees'])) +
+      `<section class="panel"><div class="panel-head"><h2>Expected spending by category</h2><span class="idx">NEXT 14 DAYS</span></div><div class="controls">${modelSelect()}</div><div id="forecast-bars">${forecastBars()}</div><div class="foot">Spending — uncategorized is one part of your total, not an extra charge. Red means the category needs review; it does not mean the purchase was unnecessary.</div></section>`+
+      `<section class="panel section-gap"><h2>Expected spending after planned refunds</h2><div id="net-spending" aria-live="polite"></div><div class="foot">Expected spending minus the refunds you add below. These refunds are planning assumptions, not predictions. Income is shown separately.</div></section>`+
+      `<section class="panel section-gap"><h2>Money in &amp; out</h2><p class="muted">${escape(forecastLabel())}. Add dated amounts you can confirm for this plan. Past bonuses and refunds are never automatically repeated.</p>
+      <form id="cashflow-form"><div class="controls"><label>Date<input id="plan-date" type="date" min="${escape(data.meta.forecast_start)}" max="${escape(data.meta.forecast_end)}" value="${escape(data.meta.forecast_start)}" required></label><label>Money coming in or going out<select id="plan-kind">${Object.entries(window.BattlePlan.kinds).map(([key,label])=>`<option value="${key}">${escape(label)}</option>`).join('')}</select></label><label>Amount ($)<input id="plan-amount" type="number" min="0.01" step="0.01" required></label></div>
+      <label class="plan-confirm"><input id="plan-confirmed" type="checkbox" required> I confirm this date and amount for my plan.</label><button class="action" type="submit">Add to plan</button></form>
+      <p id="plan-message" class="muted" role="status"></p><div id="plan-entries"></div><div id="cashflow-summary" aria-live="polite"></div>
+      <div class="foot">Based only on the entries you add. This is not your account balance. Income and checking refunds add money; checking purchases, fees and card payments take money out. Credit-card refunds reduce spending and card debt, not checking cash. Paying a card does not count the purchase twice. Entries reset when you reload or change data. Cash withdrawals, installments and transfers are not included while their treatment is being decided.</div></section>`;
   }
-  function scenario() {const input = document.getElementById('income');if(!input)return;const amount=Math.max(0,Number(input.value)||0);document.getElementById('scenario').innerHTML=cards(models.map(model=>[model,money(amount-total(model)),'Scenario remainder / shortfall']));}
+  function scenario() {
+    const summary=window.BattlePlan.summarize(planEntries);
+    document.getElementById('net-spending').innerHTML=cards(models.map(model=>[model,money(total(model)-summary.refunds/100),summary.refunds?'After planned refunds of '+money(summary.refunds/100):'No planned refunds added']));
+    document.getElementById('plan-entries').innerHTML=planEntries.map((row,index)=>`<div class="row"><span class="date">${escape(row.date)}</span><span>${escape(window.BattlePlan.kinds[row.kind])}<small>${money(row.cents/100)}</small></span><button type="button" class="action" data-remove-plan="${index}" aria-label="Remove ${escape(window.BattlePlan.kinds[row.kind])} on ${escape(row.date)}">Remove</button></div>`).join('');
+    document.querySelectorAll('[data-remove-plan]').forEach(button=>button.addEventListener('click',()=>{planEntries.splice(Number(button.dataset.removePlan),1);scenario()}));
+    document.getElementById('cashflow-summary').innerHTML=summary.count?cards([
+      ['Expected money in',money(summary.income/100),'Includes bonus: '+money(summary.sums.bonus/100)],
+      ['Expected money out',money(summary.outgoing/100),'Checking purchases, fees and card payments'],
+      ['Expected change in checking',money(summary.delta/100),'Includes checking refunds: '+money(summary.sums.cash_refund/100)]
+    ]):'<p class="notice">Add expected income, refunds or payments to see your planned checking change. No amounts have been assumed.</p>';
+  }
+  function setupPlan() {
+    document.getElementById('cashflow-form').addEventListener('submit',event=>{
+      event.preventDefault();
+      const message=document.getElementById('plan-message');
+      try {
+        const row=window.BattlePlan.entry({date:document.getElementById('plan-date').value,kind:document.getElementById('plan-kind').value,amount:document.getElementById('plan-amount').value,confirmed:document.getElementById('plan-confirmed').checked},data.meta.forecast_start,data.meta.forecast_end);
+        window.BattlePlan.summarize([...planEntries,row]);
+        planEntries.push(row);scenario();message.textContent='Added to your plan. This does not change the spending forecasts or their past test results.';
+        document.getElementById('plan-amount').value='';document.getElementById('plan-confirmed').checked=false;
+      } catch(error) {message.textContent=error.message;}
+    });
+    scenario();
+  }
   function spending() {
     const totals = {}, daily = {}, halves = {'Days 1–15':0,'Days 16–end':0};
     data.transactions.filter(row=>['purchase','fee'].includes(row.kind)).forEach(row=>{totals[row.category]=(totals[row.category]||0)+Number(row.amount);const part=Number(row.date.slice(-2))<=15?'Days 1–15':'Days 16–end';halves[part]+=Number(row.amount);daily[row.date]=(daily[row.date]||0)+Number(row.amount)});
-    return title('03','Spending intelligence',coverageLabel() + ' · selected coverage')+
-      cards([['Gross expenses',money(Object.values(totals).reduce((a,b)=>a+b,0)),'Purchases + fees'],['Covered days',String(data.meta.covered_days),'Includes zero-expense days'],['Transactions',String(data.transactions.length),'All transaction types']])+
-      `<div class="grid"><section class="panel"><h2>Category breakdown</h2>${bars(Object.entries(totals).sort((a,b)=>b[1]-a[1]))}</section><section class="panel"><h2>Part-of-month spending</h2>${bars(Object.entries(halves))}<div class="foot">Descriptive totals only. Period lengths differ; these are not daily-average comparisons or established household patterns.</div></section></div>`;
+    const refunds=data.transactions.filter(row=>row.kind==='refund').reduce((sum,row)=>sum+Number(row.amount),0);
+    return title('03','Spending breakdown',coverageLabel() + ' · statement dates')+
+      cards([['Spending before refunds',money(Object.values(totals).reduce((a,b)=>a+b,0)),'Purchases + fees'],['Refunds received',money(refunds),'From these statement dates'],['Spending after refunds',money(Object.values(totals).reduce((a,b)=>a+b,0)-refunds),'Spending before refunds minus refunds received']])+
+      `<section class="panel section-gap"><h2>Income received</h2>${cards([['Total income',money(data.transactions.filter(row=>row.kind==='income').reduce((sum,row)=>sum+Number(row.amount),0)),'Income is separate from spending'],...(data.meta.income_summary?[['Annual bonus',money(data.meta.income_summary.confirmed_annual_bonus),'Not treated as regular pay'],['Settlement payment',money(data.meta.income_summary.confirmed_settlement),'One-time income']]:[])])}<div class="foot">Past income does not guarantee future income. Add a future bonus or refund only when you can confirm its date and amount on Spending forecast.</div></section><div class="grid section-gap"><section class="panel"><h2>Where your money went</h2>${bars(Object.entries(totals).sort((a,b)=>b[1]-a[1]))}</section><section class="panel"><h2>When you spent</h2>${bars(Object.entries(halves))}<div class="foot">These are totals for the statement dates. The two parts of the month may include different numbers of days, so compare them with care.</div></section></div>`;
   }
   function modelLab() {
     const categories = ['Household total',...data.forecasts.filter(row=>row.category!=='Household total').map(row=>row.category)];
-    return title('04','Model lab','Same chronological evaluation windows. No future information in training.')+
-      `<div class="controls"><label>Evaluation scope<select id="evaluation-category">${categories.map(cat=>`<option>${escape(cat)}</option>`).join('')}</select></label></div><div id="model-scores"></div>`+
-      `<section class="panel"><h2>Largest forecast errors</h2><div id="error-rows"></div><div class="foot">Signed error = predicted − actual. Category and total errors can cancel.</div></section>`+
-      `<section class="panel section-gap"><h2>Training boundary audit</h2>${data.audit.map(row=>`<div class="audit-row"><span>${escape(row.origin)}</span><span>${escape(row.training_examples)} training rows</span><span>Last label: ${escape(row.last_training_target_end)}</span></div>`).join('')}<div class="foot">Test windows are 14 days apart. Training labels overlap and are correlated. ${data.meta.test_windows} test windows; interpret limited-history results cautiously.</div></section>`;
+    return title('04','Forecast comparison','See how the methods compared with actual past spending.')+
+      `<div class="controls"><label>Compare a category<select id="evaluation-category">${categories.map(cat=>`<option value="${escape(cat)}">${escape(categoryLabel(cat))}</option>`).join('')}</select></label></div><div id="model-scores"></div>`+
+      `<section class="panel"><h2>Biggest differences from actual spending</h2><div id="error-rows"></div><div class="foot">A positive difference means the forecast was too high; a negative one means it was too low.</div></section>`+
+      `<section class="panel section-gap"><h2>How we tested the forecasts</h2><p class="muted">Each method uses the same past 14-day periods. It learns only from information available before that period. Results from this limited history may not carry over to future spending.</p><details class="technical-details"><summary>Technical details</summary>${data.audit.map(row=>`<div class="audit-row"><span>${escape(row.origin)}</span><span>${escape(row.training_examples)} training rows</span><span>Last label: ${escape(row.last_training_target_end)}</span></div>`).join('')}<div class="foot">Test windows are 14 days apart. Training labels overlap and are correlated. ${data.meta.test_windows} test windows; interpret limited-history results cautiously.</div></details></section>`;
   }
   function updateScores() {
     const category = document.getElementById('evaluation-category').value;
-    document.getElementById('model-scores').innerHTML=cards(models.map(model=>{const score=metric(model,category);return [model,money(score.MAE),`MAE · RMSE ${money(score.RMSE)} · Bias ${money(score.Bias)}`]}));
+    document.getElementById('model-scores').innerHTML=cards(models.map(model=>{const score=metric(model,category);return [model,money(score.MAE),'Average amount off (MAE) · '+modelNote(model)]}))+`<details class="technical-details score-details"><summary>Technical details: RMSE and bias</summary><p class="muted">RMSE gives extra weight to large misses. Bias shows whether predictions tend to be too high (positive) or too low (negative).</p>${models.map(model=>`<div class="mini-stat"><span>${escape(model)}</span><span>RMSE ${money(metric(model,category).RMSE)} · Bias ${money(metric(model,category).Bias)}</span></div>`).join('')}</details>`;
     const errors=data.errors.filter(row=>row.category===category).sort((a,b)=>Number(b.absolute_error)-Number(a.absolute_error)).slice(0,6);
-    document.getElementById('error-rows').innerHTML=errors.map(row=>`<div class="row"><span class="date">${escape(row.origin.slice(0,10))}</span><span>${escape(row.model)}<small>Actual ${money(row.actual)} / forecast ${money(row.predicted)}</small></span><span>${money(row.error)}</span></div>`).join('');
+    document.getElementById('error-rows').innerHTML=errors.map(row=>`<div class="row"><span class="date">${escape(row.origin.slice(0,10))}</span><span>${escape(row.model)}<small>Actual spending ${money(row.actual)} / predicted spending ${money(row.predicted)}</small></span><span>${money(row.error)}</span></div>`).join('');
   }
   function activity() {
     const kinds = [...new Set(data.transactions.map(row=>row.kind))];
-    return title('05','Transaction activity','Search and explore the selected dataset.')+
-      `<div class="controls"><label class="search">Search activity<input id="activity-search" placeholder="Merchant, category or account" value="${escape(search)}"></label><label>Transaction type<select id="activity-kind"><option>All types</option>${kinds.map(item=>`<option${item===kind?' selected':''}>${escape(item)}</option>`).join('')}</select></label></div><section class="panel"><div id="transaction-count" class="muted" aria-live="polite"></div><div id="transaction-rows"></div><div class="controls"><button class="action" id="previous">Previous</button><span id="page-label" class="muted"></span><button class="action" id="next">Next</button></div></section>`;
+    return title('05','Transactions','Find transactions by merchant, category or account.')+
+      `<div class="controls"><label class="search">Search transactions<input id="activity-search" placeholder="Merchant, category or account" value="${escape(search)}"></label><label>Transaction type<select id="activity-kind"><option>All types</option>${kinds.map(item=>`<option value="${escape(item)}"${item===kind?' selected':''}>${escape(kindLabel(item))}</option>`).join('')}</select></label></div><section class="panel"><div id="transaction-count" class="muted" aria-live="polite"></div><div id="transaction-rows"></div><div class="controls"><button class="action" id="previous">Previous</button><span id="page-label" class="muted"></span><button class="action" id="next">Next</button></div></section>`;
   }
   function updateTransactions() {
     const query=search.toLowerCase();
-    const matches=data.transactions.filter(row=>(kind==='All types'||row.kind===kind)&&[row.description,row.category,row.account,row.kind].some(value=>value.toLowerCase().includes(query))).sort((a,b)=>b.date.localeCompare(a.date));
+    const matches=data.transactions.filter(row=>(kind==='All types'||row.kind===kind)&&[row.description,row.category,rowCategory(row),row.account,row.kind,kindLabel(row.kind)].some(value=>value.toLowerCase().includes(query))).sort((a,b)=>b.date.localeCompare(a.date));
     const pages=Math.max(1,Math.ceil(matches.length/12));page=Math.max(1,Math.min(page,pages));
     document.getElementById('transaction-count').textContent=`${matches.length} matching transactions · 12 per page`;
     const shown=matches.slice((page-1)*12,page*12);
-    document.getElementById('transaction-rows').innerHTML=shown.length?shown.map(row=>`<div class="row"><span class="date">${escape(row.date)}</span><span>${escape(row.description)}<small>${escape(row.category)} / ${escape(row.kind)} / ${escape(row.account)}</small></span><span class="tabular">${money(row.amount)}</span></div>`).join(''):'<div class="empty">No matching transactions. Try another search.</div>';
+    document.getElementById('transaction-rows').innerHTML=shown.length?shown.map(row=>`<div class="row"><span class="date">${escape(row.date)}</span><span>${escape(row.description)}<small>${escape(rowCategory(row))} / ${escape(kindLabel(row.kind))} / ${escape(row.account)}</small></span><span class="tabular">${money(row.amount)}</span></div>`).join(''):'<div class="empty">No matching transactions. Try another search.</div>';
     document.getElementById('page-label').textContent=`Page ${page} of ${pages}`;
     document.getElementById('previous').disabled=page===1;document.getElementById('next').disabled=page===pages;
   }
   function information(key) {
     const content = {
-      details: ['Data details', coverageLabel() + ' · ' + data.meta.covered_days + ' covered days', data.meta.transaction_count + ' transactions. ' + data.meta.label + '. Python analyzes saved transactions; the forecast horizon is 14 days. No live bank accounts are connected.'],
-      quality: ['Data quality', 'Validation and review status', 'The Python pipeline checks dates, finite amounts, transaction types, unresolved categories and possible duplicates. Actual bank statement reconciliation requires user verification; selected source: ' + data.meta.label + '.'],
-      methods: ['Forecast methods', 'Three approaches on the same historical data', 'Recent-average baseline, linear regression and a small random forest predict category expenses for the next 14 days. Household totals sum category predictions. Features use only information available before each forecast.'],
-      evaluation: ['Model evaluation', 'Chronological comparison and error analysis', data.meta.test_windows + ' nonoverlapping test windows compare MAE, RMSE and signed errors. Overlapping training labels are correlated. Synthetic performance does not establish real household accuracy. Full metrics and boundary audits are available in Model lab.'],
-      assistance: ['AI assistance', 'Development and verification', 'AI helped generate the code, interface, tests and documentation. Contributions, corrections and checks are recorded in docs/ai_assistance_log.md. Student review and verification remain necessary.']
+      details: ['Your data', coverageLabel() + ' · ' + data.meta.covered_days + ' days of statements', data.meta.transaction_count + ' transactions. These dates describe the statements used, not a live account. Forecasts cover the 14 days immediately after the last included statement date.'],
+      quality: ['Statement checks', 'What has been checked and what needs your review', 'We check dates, amounts, transaction types and possible duplicates. Automatic checks cannot confirm what every purchase was for or whether every account is included. Review unclear categories before relying on the totals.'],
+      methods: ['How forecasts work', 'Three ways to estimate spending', 'Recent average uses your recent spending. Linear regression uses spending and calendar patterns. Random forest combines predictions from multiple decision trees. Each method estimates 14 days of spending, including fees and before refunds. Categories add up to the full forecast. Income and planned refunds are kept separate.'],
+      evaluation: ['Forecast testing', 'Comparing predictions with actual past spending', data.meta.test_windows + ' separate 14-day periods were tested. Average amount off (MAE) shows the average dollar difference, ignoring whether a prediction was too high or too low. See Forecast comparison for results and expandable technical details. Limited past results do not guarantee future accuracy. Sample-data results do not show how forecasts work for real households.'],
+      assistance: ['How AI was used', 'AI helped build this application', 'AI helped write substantial parts of the application, forecasting code, tests and documentation. People still need to check categories, account coverage and the results. AI assistance does not independently verify your finances.']
     };
-    const [heading, description, text] = content[key];
+    let [heading, description, text] = content[key];
+    if(data.meta.source==='real_statement_pipeline' && key==='quality') text += ' '+data.meta.reconciliation_passed+' of '+data.meta.reconciliation_checks+' statement amount checks passed. '+data.meta.classification_review_rows+' transactions still need a category or type check. American Express file completeness was confirmed by you; independent statement totals were not available for those files.';
+    if(data.meta.source==='real_statement_pipeline' && key==='details') text += ' Included accounts: '+data.meta.scope+'. These are saved statements; forecast dates may be in the past.';
     return title('DATA', heading, description) + `<section class="panel"><p>${escape(text)}</p></section>`;
   }
   function navigate(next, updateHistory=true) {
@@ -97,7 +138,7 @@
     const detail=document.getElementById('detail-view');detail.hidden=view==='command';
     if(view==='command'){updateOverview();return;}
     detail.innerHTML=({forecast,spending,models:modelLab,transactions:activity})[view]?.() || information(view);
-    if(view==='forecast'){document.getElementById('model-select').addEventListener('change',event=>{selected=event.target.value;document.getElementById('forecast-bars').innerHTML=forecastBars()});document.getElementById('income').addEventListener('input',scenario);scenario()}
+    if(view==='forecast'){document.getElementById('model-select').addEventListener('change',event=>{selected=event.target.value;document.getElementById('forecast-bars').innerHTML=forecastBars()});setupPlan()}
     if(view==='models'){document.getElementById('evaluation-category').addEventListener('change',updateScores);updateScores()}
     if(view==='transactions'){
       document.getElementById('activity-search').addEventListener('input',event=>{search=event.target.value;page=1;updateTransactions()});
@@ -107,26 +148,26 @@
     }
   }
   function refreshOverview() {
-    root.querySelector('.top>.tag').textContent = data.meta.synthetic ? 'SYNTHETIC DEMO' : 'USER DATA';
+    root.querySelector('.top>.tag').textContent = data.meta.synthetic ? 'SAMPLE DATA' : (data.meta.source==='real_statement_pipeline'?'YOUR STATEMENTS · REVIEW NEEDED':'YOUR TRANSACTIONS');
     const summary = root.querySelector('#command-view .summaries');
     summary.innerHTML = cards([
-      ['Observed expenses',money(data.meta.gross_expenses),'Gross purchases + fees'],
+      ['Total spent',money(data.meta.gross_expenses),'Before refunds · includes fees'],
       ['Next 14 days',money(total(selected)),selected + ' forecast'],
-      ['Evaluation windows',String(data.meta.test_windows),'Chronological · nonoverlapping']
+      ['Periods tested',String(data.meta.test_windows),'Separate 14-day periods']
     ]).replace(/^<div class="summaries">|<\/div>$/g,'');
     // Preserve updateOverview's hooks after rebuilding the three cards.
     summary.querySelectorAll('.value')[1].setAttribute('data-total','');
     summary.querySelectorAll('.muted')[1].setAttribute('data-model-name','');
-    const forecastPanel = root.querySelector('section[aria-label="Expense forecast"]');
+    const forecastPanel = root.querySelector('section[aria-label="Spending forecast"]');
     forecastPanel.querySelector('.muted').textContent = 'Forecast for ' + forecastLabel();
     const diagnostics = root.querySelector('#command-view .grid > section:nth-child(2)');
-    diagnostics.innerHTML = '<div class="panel-head"><h2>Model diagnostics</h2><span class="idx">MAE</span></div><div class="muted">Dollars of error per 14-day household total</div>' +
+    diagnostics.innerHTML = '<div class="panel-head"><h2>Past forecast results</h2><span class="idx">MAE</span></div><div class="muted">Average amount off for each 14-day forecast</div>' +
       models.map(model=>'<div class="mini-stat"><span>'+escape(model)+'</span><strong>'+money(metric(model).MAE)+'</strong></div>').join('') +
-      '<div class="foot">'+escape(datasetNotice())+'</div><div class="mini-stat"><span>Final training rows</span><strong>'+data.meta.training_examples+'</strong></div><div class="muted">Overlapping labels are correlated; these are not independent samples.</div>';
+      '<div class="foot">'+escape(datasetNotice())+'</div><details class="technical-details"><summary>Technical details</summary><div class="mini-stat"><span>Historical examples used</span><strong>'+data.meta.training_examples+'</strong></div><div class="muted">Overlapping labels are correlated; these are not independent samples.</div></details>';
     const recent = root.querySelector('#command-view .activity');
-    recent.innerHTML = '<div class="panel-head"><h2>Recent activity</h2><span class="idx">'+(data.meta.synthetic?'FICTIONAL TRANSACTIONS':'SELECTED TRANSACTIONS')+'</span></div>' +
-      [...data.transactions].sort((a,b)=>b.date.localeCompare(a.date)).slice(0,3).map(row=>'<div class="row"><span class="date">'+escape(row.date)+'</span><span>'+escape(row.description)+'<small>'+escape(row.category)+' / '+escape(row.kind)+' / '+escape(row.account)+'</small></span><span>'+money(row.amount)+'</span></div>').join('');
-    root.querySelector('#command-view .bottom span:first-child').textContent = data.meta.synthetic ? 'SYNTHETIC DATA / NOT A LIVE ACCOUNT' : 'USER DATA / NOT INDEPENDENTLY VERIFIED';
+    recent.innerHTML = '<div class="panel-head"><h2>Recent activity</h2><span class="idx">'+(data.meta.synthetic?'SAMPLE TRANSACTIONS':'YOUR TRANSACTIONS')+'</span></div>' +
+      [...data.transactions].sort((a,b)=>b.date.localeCompare(a.date)).slice(0,3).map(row=>'<div class="row"><span class="date">'+escape(row.date)+'</span><span>'+escape(row.description)+'<small>'+escape(rowCategory(row))+' / '+escape(kindLabel(row.kind))+' / '+escape(row.account)+'</small></span><span>'+money(row.amount)+'</span></div>').join('');
+    root.querySelector('#command-view .bottom span:first-child').textContent = data.meta.synthetic ? 'FICTIONAL SAMPLE DATA / NO LIVE ACCOUNTS' : 'YOUR STATEMENTS / REVIEW STILL NEEDED';
     updateOverview();
   }
   const status = root.querySelector('#analysis-status');
@@ -146,15 +187,15 @@
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || 'The analysis could not finish.');
       if (result.schema_version!==1 || !result.meta || !['transactions','metrics','errors','audit','forecasts'].every(key=>Array.isArray(result[key]))) throw new Error('Unsupported result format; expected schema version 1.');
-      data=result; page=1; search=''; kind='All types';
+      data=result; planEntries=[]; page=1; search=''; kind='All types';
       refreshOverview(); navigate(view,false);
       if (root.querySelector('#csv-import')) root.querySelector('#csv-import').open=false;
       status.setAttribute('role','status');
-      status.textContent=data.meta.label+(restore?' · Restored saved analysis · ':' · Python analysis · ')+data.meta.transaction_count+' transactions · '+data.meta.covered_days+' covered days · '+data.meta.test_windows+' evaluation windows.'+(data.meta.excluded_outside_coverage?' '+data.meta.excluded_outside_coverage+' rows excluded outside selected coverage.':'');
+      status.textContent=datasetLabel()+(restore?' · Loaded saved results · ':' · Results ready · ')+data.meta.transaction_count+' transactions · '+data.meta.covered_days+' days of statements · '+data.meta.test_windows+' periods tested.'+(data.meta.excluded_outside_coverage?' '+data.meta.excluded_outside_coverage+' rows excluded outside statement dates.':'');
     } catch(error) {
       status.setAttribute('role','alert');
-      const message=error.name==='AbortError'?'Analysis timed out.':error instanceof TypeError?(apiBase?'Cannot reach Python. Open start_backend.command (or run .venv/bin/python server.py), then retry.':'The demo service is unavailable. Please retry shortly.'):error.message;
-      status.textContent=message+' Previous dataset remains displayed ('+data.meta.label+').';
+      const message=error.name==='AbortError'?'Analysis timed out.':error instanceof TypeError?(apiBase?'The local service is not running. Start the local application, then retry.':'The demo service is unavailable. Please retry shortly.'):error.message;
+      status.textContent=message+' Previous dataset remains displayed ('+datasetLabel()+').' ;
     } finally {
       clearTimeout(timeout); analyzing=false;
       root.querySelectorAll('#run-demo,#analyze-csv,#restore-analysis').forEach(button=>button.disabled=false);
@@ -167,7 +208,7 @@
     event.preventDefault();
     const file=root.querySelector('#transaction-file').files[0];
     const pasted=root.querySelector('#csv-text').value.trim();
-    if (!file && !pasted) {status.setAttribute('role','alert');status.textContent='Choose a CSV file or paste normalized CSV.';return;}
+    if (!file && !pasted) {status.setAttribute('role','alert');status.textContent='Choose a transaction file or paste transactions in CSV format.';return;}
     if (file && pasted) {status.setAttribute('role','alert');status.textContent='Choose one source: clear the pasted CSV or deselect the file.';return;}
     if (file && file.size>1900000) {status.setAttribute('role','alert');status.textContent='CSV is too large. Choose a file smaller than 1.9 MB.';return;}
     runAnalysis({mode:'csv',csv:file?await file.text():pasted,start:root.querySelector('#coverage-start').value,end:root.querySelector('#coverage-end').value,reviewed:root.querySelector('#coverage-reviewed').checked,synthetic:root.querySelector('#import-synthetic').checked});
@@ -187,9 +228,9 @@
       .then(response=>response.ok?response.json():null)
       .then(result=>{
         if (!result || result.schema_version!==1) return;
-        data=result; refreshOverview(); navigate(view,false);
-        status.textContent=data.meta.label+' · Loaded from saved analysis · '+data.meta.transaction_count+' transactions.';
+        data=result; planEntries=[]; refreshOverview(); navigate(view,false);
+        status.textContent=datasetLabel()+' · Saved results · '+data.meta.transaction_count+' transactions.';
       })
-      .catch(()=>{status.textContent='Saved synthetic preview · Analysis service unavailable; please retry shortly.';});
+      .catch(()=>{status.textContent='Showing fictional sample data. Saved results could not be loaded; please retry.';});
   }
 })();

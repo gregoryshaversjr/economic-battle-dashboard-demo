@@ -3,9 +3,16 @@
 backups
 sources
 data
-reports
 __pycache__
 .pytest_cache
 *.db
 *.db-*
 *.pdf
+
+# Private course artifacts never belong in a public Docker build context.
+docs
+release
+.DS_Store
+**/.DS_Store
+**/__pycache__
+**/*.py[cod]

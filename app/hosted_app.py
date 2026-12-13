@@ -8,12 +8,13 @@ from urllib.parse import unquote
 from src.database import latest_result, save_result
 from src.service import analyze
 
-UI = Path(__file__).parent / 'ui'
-PUBLIC_FILES = {'index.html', 'import.html', 'styles.css', 'app.js', 'demo-data.js', 'demo-transactions.csv'}
+ROOT = Path(__file__).resolve().parents[1]
+UI = ROOT / 'ui'
+PUBLIC_FILES = {'index.html', 'import.html', 'styles.css', 'app.js', 'forecast-plan.js', 'demo-data.js', 'demo-transactions.csv'}
 
 
 def create_app(database_path=None):
-    path = Path(database_path or os.environ.get('DEMO_DATABASE_PATH', 'data/public-demo/battle.db'))
+    path = Path(database_path or os.environ.get('DEMO_DATABASE_PATH', ROOT / 'data/public-demo/battle.db'))
     result = latest_result(path)
     if result is None:
         save_result(analyze({'mode': 'demo'}), path)
@@ -53,12 +54,16 @@ def create_app(database_path=None):
         if name not in PUBLIC_FILES:
             return reply('404 Not Found', {'error': 'Not found'})
         content = (UI / name).read_bytes()
+        if name.endswith('.html'):
+            content=content.replace(b'<a class="nav-item" href="review.html">Review transactions</a>',b'')
         if name == 'import.html':
             import re
             text = content.decode()
-            text = re.sub(r'<details id="csv-import".*?</details>',
-                '<p class="notice">Public synthetic demo. Uploads and transaction editing are disabled. Use the local application for reviewed imports.</p>', text, flags=re.S)
-            text = text.replace('Bring in reviewed transactions, then run your analysis.', 'Explore the saved synthetic dataset. No personal financial data is accepted.')
+            text, removed = re.subn(r'<details id="csv-import".*?<!-- end-csv-import -->',
+                '<p class="notice">Public sample-data demo. Adding or editing personal transactions is disabled. Use the local application for your own data.</p>', text, count=1, flags=re.S)
+            if removed != 1:
+                raise RuntimeError('Public import controls could not be safely removed')
+            text = text.replace('Add checked transactions to see your spending and forecasts.', 'Explore fictional sample data. No personal financial data is accepted.')
             content = text.encode()
         return reply('200 OK', content, (mimetypes.guess_type(name)[0] or 'application/octet-stream') + '; charset=utf-8')
     return app

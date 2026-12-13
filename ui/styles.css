@@ -158,3 +158,30 @@ body[data-page=import] #eb-concept #csv-import{flex-basis:100%;width:100%}
   #eb-concept .top-controls{grid-column:2;grid-row:1}
   #eb-concept .data-menu nav{left:auto;right:0}
 }
+
+/* Dated planning assumptions retain accessible controls on narrow screens. */
+#eb-concept .plan-confirm{display:flex;align-items:center;gap:12px;margin:16px 0;line-height:1.5}
+#eb-concept .plan-confirm input{width:24px;min-width:24px;height:24px;accent-color:var(--cyan,#7bf8ee)}
+#eb-concept #cashflow-summary{margin-top:24px}
+#eb-concept #cashflow-form .controls label{min-width:0;flex:1 1 190px}
+#eb-concept #cashflow-form select,#eb-concept #cashflow-form input{max-width:100%}
+
+/* Categorization warnings: red plus explicit text, never color alone. */
+#eb-concept .bar--review .bar-label,#eb-concept .bar--review .review-note{color:#ffaaaa}
+#eb-concept .bar--review .fill{background:#ff777e}
+#eb-concept .review-badge{display:inline-block;margin-left:8px;border:1px solid #d96975;border-radius:4px;padding:2px 6px;font-size:11px;line-height:1.4;color:#ffc0c3;background:#321c29;white-space:nowrap}
+#eb-concept .review-note{font-size:12px;line-height:1.6;margin-top:8px}
+#eb-concept .bar--priority{padding:12px;border:1px solid #c76874;border-left:3px solid #ff777e;border-radius:5px;background:rgba(75,20,35,.42)}
+#eb-concept .bar-label{gap:8px;align-items:flex-start}
+#eb-concept .technical-details{margin-top:16px;border-top:1px solid var(--edge);padding-top:10px;color:var(--muted);font-size:12px;line-height:1.7}
+#eb-concept .technical-details summary{cursor:pointer;min-height:44px;display:flex;align-items:center;color:var(--text)}
+#eb-concept .score-details{margin-bottom:20px}
+#eb-concept .plan-confirm{min-height:44px}
+@media(max-width:600px){#eb-concept .bar--review .bar-label{display:grid;grid-template-columns:minmax(0,1fr) auto}#eb-concept .review-badge{display:block;width:fit-content;margin:6px 0 0}#eb-concept .technical-details .mini-stat{flex-wrap:wrap;gap:8px}}
+
+/* All matching review records in one keyboard-accessible scrolling list. */
+#eb-concept #review-rows{max-height:65vh;overflow-y:auto;overflow-x:hidden;padding:0 12px 0 2px;scrollbar-gutter:stable}
+#eb-concept #review-rows .review-check{padding:12px 0;border-bottom:1px solid var(--edge)}
+#eb-concept #review-rows .review-check span{min-width:0;overflow-wrap:anywhere}
+#eb-concept #review-rows:focus-visible{outline:2px solid var(--cyan);outline-offset:4px}
+
