@@ -6,6 +6,21 @@ from .transactions import CATEGORIES
 
 
 def parse_budget(text, month):
+    coverage=re.search(r'Coverage:\s*(\d{4}-\d{2}-\d{2})\s+to\s+(\d{4}-\d{2}-\d{2})',text,re.I)
+    if coverage:
+        from .service import analyze
+        import pandas as pd
+        records=[]
+        for line in text.splitlines():
+            if not re.match(r'^\s*\d{4}-\d{2}-\d{2}',line):continue
+            parts=[part.strip() for part in line.split('|')]
+            if len(parts)!=5:raise ValueError('History rows need Date | Description | Amount | Type | Category.')
+            day,label,amount,kind,category=parts
+            records.append(dict(date=day,description=label,amount=amount.replace('$','').replace(',',''),kind=kind,category=category,account='Uploaded history'))
+        if not records:raise ValueError('No dated history rows found. Use Date | Description | Amount | Type | Category.')
+        result=analyze({'mode':'csv','csv':pd.DataFrame(records).to_csv(index=False),'start':coverage[1],'end':coverage[2],'reviewed':True,'synthetic':False})
+        result['meta'].update(source='pdf_upload',label='Uploaded dated budget history',temporary_upload=True)
+        return result
     if not re.fullmatch(r'\d{4}-\d{2}',str(month or '')):
         raise ValueError('For a budget PDF, choose the month this budget applies to.')
     try:

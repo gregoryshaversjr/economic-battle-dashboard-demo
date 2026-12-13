@@ -125,22 +125,47 @@
     if(data.meta.source==='real_statement_pipeline' && key==='details') text += ' Included accounts: '+data.meta.scope+'. These are saved statements; forecast dates may be in the past.';
     return title('DATA', heading, description) + `<section class="panel"><p>${escape(text)}</p></section>`;
   }
+  let budgetProjection={days:14,income:0,expense:0};
   function budgetView(next) {
     const m=data.meta, rows=data.budget_rows;
     document.getElementById('command-view').hidden=true;
     const detail=document.getElementById('detail-view');detail.hidden=false;
-    const amounts=rows.map(r=>`<div class="row"><span>${escape(r.label)}<small>${escape(r.kind)} / ${escape(r.category)}</small></span><span>${money(r.amount)}</span></div>`).join('');
-    detail.innerHTML=title('BUDGET','Your monthly budget',m.budget_month+' · Planned amounts, not actual transactions')+
-      cards([['Planned income',money(m.income),'Monthly budget'],['Planned spending',money(m.gross_expenses),'Monthly budget'],['Unallocated income',money(m.remaining),'Income minus planned spending']])+
-      '<section class="panel"><h2>Budget breakdown</h2><label>Search budget lines<input id="budget-search" type="search"></label><div id="budget-lines">'+amounts+'</div></section>'+
-      '<section class="panel"><h2>Adjust your monthly plan</h2><label>Extra planned income ($)<input id="budget-extra-income" type="number" min="0" step="0.01" value="0"></label><label>Extra planned spending ($)<input id="budget-extra-expense" type="number" min="0" step="0.01" value="0"></label><p id="budget-plan-result" aria-live="polite"></p></section>'+
-      '<section class="panel"><h2>14-day planning allocation</h2><p>'+money(m.gross_expenses*14/m.covered_days)+' if spending is spread evenly across this month. This is a prorated budget, not a machine-learning forecast or a bill schedule.</p></section>'+
-      '<section class="panel"><h2>Review your data</h2><p>Check the month, income, labels and amounts above. Budget PDFs have no transaction history, so transaction search, model comparisons and measured forecast accuracy do not apply. Upload actual statements for those features. To change a budget, correct the PDF and upload it again.</p><a href="import.html">Upload another PDF or clear results</a></section>';
-    root.querySelectorAll('[data-view]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.view===next)));
-    const searchInput=document.getElementById('budget-search');
-    searchInput.addEventListener('input',()=>{const q=searchInput.value.toLowerCase();document.querySelectorAll('#budget-lines .row').forEach(row=>row.hidden=!row.textContent.toLowerCase().includes(q));});
-    const updatePlan=()=>{const i=document.getElementById('budget-extra-income'),e=document.getElementById('budget-extra-expense');document.getElementById('budget-plan-result').textContent=i.checkValidity()&&e.checkValidity()?'Planned remaining income: '+money((Math.round(m.remaining*100)+Math.round(Number(i.value)*100)-Math.round(Number(e.value)*100))/100)+' (scenario only).':'Enter nonnegative amounts with at most two decimal places.';};
-    ['budget-extra-income','budget-extra-expense'].forEach(id=>document.getElementById(id).addEventListener('input',updatePlan));updatePlan();
+    const names={command:'Budget overview',spending:'Budget spending breakdown',forecast:'Budget-based spending forecast',models:'Forecast comparison',transactions:'Budget line explorer'};
+    const intro=title('BUDGET',names[next]||'Your budget',m.budget_month+' · Planned amounts, not actual transactions');
+    const summary=cards([['Planned income',money(m.income),'Monthly budget'],['Planned spending',money(m.gross_expenses),'Monthly budget'],['Unallocated income',money(m.remaining),'Income minus planned spending']]);
+    const categoryTotals={};rows.filter(r=>r.kind==='expense').forEach(r=>categoryTotals[r.category]=(categoryTotals[r.category]||0)+r.amount);
+    const historyNote='<p>For trained Recent average, Linear regression and Random forest forecasts, upload actual dated spending history with 113-730 covered days. A monthly plan alone cannot supply training or accuracy measurements.</p>';
+    let content='';
+    if(next==='forecast') {
+      content='<section class="panel"><h2>Forecast from your budget</h2><p>Uses your uploaded monthly amounts divided by the number of days in the selected month. Assumes an even daily spending rate; it does not predict bill dates.</p><label>Forecast days<input id="budget-days" type="number" min="1" max="366" step="1" value="'+budgetProjection.days+'"></label><div id="budget-projection" aria-live="polite"></div></section>'+
+      '<section class="panel"><h2>Adjust the forecast scenario</h2><label>Extra planned income ($)<input id="budget-extra-income" type="number" min="0" step="0.01" value="'+budgetProjection.income+'"></label><label>Extra planned spending ($)<input id="budget-extra-expense" type="number" min="0" step="0.01" value="'+budgetProjection.expense+'"></label><p id="budget-plan-result" aria-live="polite"></p><p>Adjustments apply once over the chosen forecast horizon and persist while you navigate this tab. They reset on reload or a new upload. This is a projection, not an available account balance.</p></section>';
+    } else if(next==='models') {
+      content='<section class="panel"><h2>Available forecasting methods</h2><p><b>Budget daily-rate projection:</b> available using the amounts in your PDF.</p>'+historyNote+'<p>No MAE, RMSE or model ranking is displayed because this PDF contains a plan, not actual outcomes.</p><a href="#forecast" id="open-budget-forecast">Open budget forecast</a></section>';
+    } else if(next==='transactions') {
+      content='<section class="panel"><h2>Search your budget lines</h2><p>These are monthly plan entries, not bank transactions.</p><label>Search budget lines<input id="budget-search" type="search"></label><label>Budget line type<select id="budget-line-kind"><option value="all">All lines</option><option value="income">Income</option><option value="expense">Expense</option></select></label><p id="budget-line-count"></p><div id="budget-lines"></div><button class="action" id="budget-previous">Previous</button><span id="budget-page"></span><button class="action" id="budget-next">Next</button></section>';
+    } else {
+      content=summary+'<section class="panel"><h2>Planned spending by category</h2>'+bars(Object.entries(categoryTotals))+'</section><section class="panel"><h2>Budget lines</h2>'+rows.map(r=>'<div class="row"><span>'+escape(r.label)+'<small>'+escape(r.kind)+' / '+escape(r.category)+'</small></span><span>'+money(r.amount)+'</span></div>').join('')+'</section><section class="panel"><h2>What you can do next</h2><p>Open Spending forecast for a projection based on these amounts. Use Transactions to search the plan entries. Review labels and amounts before relying on the plan.</p></section>';
+    }
+    detail.innerHTML=intro+content+'<section class="panel"><a href="import.html">Upload another PDF or clear results</a></section>';
+    root.querySelectorAll('[data-view]').forEach(button=>{button.classList.toggle('active',button.dataset.view===next);button.setAttribute('aria-pressed',String(button.dataset.view===next));});
+    if(next==='forecast') {
+      const update=()=>{
+        const d=document.getElementById('budget-days'),i=document.getElementById('budget-extra-income'),e=document.getElementById('budget-extra-expense');
+        if(!d.checkValidity()||!i.checkValidity()||!e.checkValidity()||!d.value||!i.value||!e.value){document.getElementById('budget-projection').textContent='Enter 1-366 whole days and nonnegative amounts with at most two decimals.';document.getElementById('budget-plan-result').textContent='';return;}
+        budgetProjection={days:Number(d.value),income:Number(i.value),expense:Number(e.value)};
+        const spend=Math.round(m.gross_expenses*100*budgetProjection.days/m.covered_days)+Math.round(budgetProjection.expense*100);
+        const income=Math.round(m.income*100*budgetProjection.days/m.covered_days)+Math.round(budgetProjection.income*100);
+        document.getElementById('budget-projection').innerHTML=cards([['Projected spending',money(spend/100),budgetProjection.days+' days · budget-based'],['Projected income',money(income/100),'Even daily allocation'],['Projected remainder',money((income-spend)/100),'Income minus spending']])+bars(Object.entries(categoryTotals).map(([cat,value])=>[cat,value*budgetProjection.days/m.covered_days]));
+        document.getElementById('budget-plan-result').textContent='Scenario remainder: '+money((income-spend)/100)+'. Extra spending: '+money(budgetProjection.expense)+'.';
+      };
+      ['budget-days','budget-extra-income','budget-extra-expense'].forEach(id=>document.getElementById(id).addEventListener('input',update));update();
+    }
+    if(next==='models')document.getElementById('open-budget-forecast').addEventListener('click',event=>{event.preventDefault();navigate('forecast');});
+    if(next==='transactions'){
+      let budgetPage=1;
+      const render=()=>{const q=document.getElementById('budget-search').value.toLowerCase(),kind=document.getElementById('budget-line-kind').value;const selectedRows=rows.filter(row=>(kind==='all'||row.kind===kind)&&(row.label+' '+row.category).toLowerCase().includes(q));const pages=Math.max(1,Math.ceil(selectedRows.length/12));budgetPage=Math.min(budgetPage,pages);document.getElementById('budget-line-count').textContent=selectedRows.length+' matching budget lines';document.getElementById('budget-lines').innerHTML=selectedRows.slice((budgetPage-1)*12,budgetPage*12).map(row=>'<div class="row"><span>'+escape(row.label)+'<small>'+escape(row.kind)+' / '+escape(row.category)+'</small></span><span>'+money(row.amount)+'</span></div>').join('')||'No matching budget lines.';document.getElementById('budget-page').textContent='Page '+budgetPage+' of '+pages;document.getElementById('budget-previous').disabled=budgetPage===1;document.getElementById('budget-next').disabled=budgetPage===pages;};
+      ['budget-search','budget-line-kind'].forEach(id=>document.getElementById(id).addEventListener('input',()=>{budgetPage=1;render();}));document.getElementById('budget-previous').addEventListener('click',()=>{budgetPage--;render();});document.getElementById('budget-next').addEventListener('click',()=>{budgetPage++;render();});render();
+    }
     status.textContent='Your uploaded budget - temporary planned amounts in this tab.';
   }
   function navigate(next, updateHistory=true) {
@@ -210,7 +235,7 @@
       if (result.schema_version!==1 || !result.meta || !['transactions','metrics','errors','audit','forecasts'].every(key=>Array.isArray(result[key]))) throw new Error('Unsupported result format; expected schema version 1.');
       if (['pdf_upload','budget_pdf'].includes(result.meta.source)) sessionStorage.setItem('pdf-analysis',JSON.stringify(result));
       else sessionStorage.removeItem('pdf-analysis');
-      data=result; planEntries=[]; page=1; search=''; kind='All types';
+      budgetProjection={days:14,income:0,expense:0}; data=result; planEntries=[]; page=1; search=''; kind='All types';
       refreshOverview(); navigate(view,false);
       if (root.querySelector('#csv-import')) root.querySelector('#csv-import').open=false;
       status.setAttribute('role','status');
@@ -266,7 +291,7 @@
       .then(response=>response.ok?response.json():null)
       .then(result=>{
         if (!result || result.schema_version!==1) return;
-        data=result; planEntries=[]; refreshOverview(); navigate(view,false);
+        budgetProjection={days:14,income:0,expense:0}; data=result; planEntries=[]; refreshOverview(); navigate(view,false);
         status.textContent=datasetLabel()+' · Saved results · '+data.meta.transaction_count+' transactions.';
       })
       .catch(()=>{status.textContent='Showing fictional sample data. Saved results could not be loaded; please retry.';});
