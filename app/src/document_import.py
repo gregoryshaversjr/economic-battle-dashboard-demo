@@ -4,6 +4,7 @@ import io
 import re
 import subprocess
 import tempfile
+import os
 from pathlib import Path
 from datetime import datetime
 import pdfplumber
@@ -21,9 +22,9 @@ def read_document(path):
                 ocr=True
                 with tempfile.TemporaryDirectory(prefix='ocr-page-') as folder:
                     image=Path(folder)/'page.png'
-                    page.to_image(resolution=150).original.save(image)
+                    page.to_image(resolution=120).original.save(image)
                     try:
-                        answer=subprocess.run(['tesseract',str(image),'stdout','-l','eng','--psm','6'],capture_output=True,timeout=12,check=True)
+                        answer=subprocess.run(['tesseract',str(image),'stdout','-l','eng','--psm','6'],capture_output=True,timeout=40,check=True,env={**os.environ,"OMP_THREAD_LIMIT":"1"})
                     except FileNotFoundError:raise ValueError('OCR is unavailable on this server. Please retry after the service is updated.') from None
                     except (subprocess.TimeoutExpired,subprocess.CalledProcessError):raise ValueError('A scanned page could not be read. Try a clearer scan or fewer pages.') from None
                     text=answer.stdout.decode(errors='replace')

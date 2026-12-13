@@ -55,7 +55,7 @@ def create_app(database_path=None):
             try:
                 raw = environ['wsgi.input'].read(length)
                 worker = subprocess.run([sys.executable, '-m', 'src.pdf_upload'], input=raw,
-                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, cwd=ROOT / 'app', timeout=90)
+                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, cwd=ROOT / 'app', timeout=105, env={**os.environ,'OMP_THREAD_LIMIT':'1','OPENBLAS_NUM_THREADS':'1','MKL_NUM_THREADS':'1'})
                 answer = json.loads(worker.stdout)
                 if 'error' in answer:
                     return reply('422 Unprocessable Entity', {'error': answer['error']})
