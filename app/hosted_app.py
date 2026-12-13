@@ -1,4 +1,4 @@
-"""Synthetic-only public WSGI demo. Local import API remains in server.py."""
+"""Password-protected hosted dashboard with optional private Render secret-file data."""
 import json
 import base64
 import binascii
@@ -83,15 +83,82 @@ def password_protected(application):
     return guarded
 
 
+
+def load_household_snapshot(path):
+    """Decode private Render configuration, validate totals, and refit the saved study."""
+    import gzip
+    from datetime import date, timedelta
+    import io
+    import pandas as pd
+    from src.forecasting import evaluate
+    from src.service import records
+    from src.transactions import TYPES
+    encoded = Path(path).read_bytes()
+    if len(encoded) > 200_000:
+        raise ValueError('Private household configuration is too large')
+    compressed = base64.b64decode(encoded.strip(), validate=True)
+    with gzip.GzipFile(fileobj=io.BytesIO(compressed)) as stream:
+        decoded = stream.read(2_000_001)
+    if len(decoded) > 2_000_000:
+        raise ValueError('Private household configuration is too large')
+    seed = json.loads(decoded)
+    if seed.get('version') != 1 or not isinstance(seed.get('meta'), dict):
+        raise ValueError('Invalid private household configuration')
+    meta = seed['meta']
+    if meta.get('synthetic') is not False or meta.get('source') != 'real_statement_pipeline':
+        raise ValueError('Expected the reviewed household study')
+    start, end = date.fromisoformat(meta['coverage_start']), date.fromisoformat(meta['coverage_end'])
+    days = (end-start).days+1
+    categories = seed['categories']
+    rows, lookups = seed['rows'], seed['lookups']
+    if not 113 <= days <= 730 or not 1 <= len(rows) <= 10000:
+        raise ValueError('Invalid household coverage or transaction count')
+    if not categories or len(categories) != len(set(categories)) or len(categories)>100:
+        raise ValueError('Invalid household categories')
+    transactions=[]
+    for i, row in enumerate(rows):
+        if len(row)!=5 or any(type(v) is not int for v in row):
+            raise ValueError('Invalid household record')
+        offset, cents, kind_id, account_id, category_id=row
+        if not 0<=offset<days or cents<0 or min(kind_id,account_id,category_id)<0:
+            raise ValueError('Invalid household record')
+        kind=lookups['kind'][kind_id]; account=lookups['account'][account_id]; category=lookups['category'][category_id]
+        if kind not in TYPES or category not in categories or not account:
+            raise ValueError('Invalid household classification')
+        transactions.append(dict(date=(start+timedelta(days=offset)).isoformat(),amount=cents/100,
+            kind=kind,account=account,category=category,description=f'{category} {kind} - source {i+1}'))
+    frame=pd.DataFrame(transactions)
+    expenses=frame[frame.kind.isin(['purchase','fee'])]
+    daily=expenses.pivot_table(index='date',columns='category',values='amount',aggfunc='sum')
+    daily=daily.reindex(index=pd.date_range(start,end).strftime('%Y-%m-%d'),columns=categories).fillna(0).astype(float)
+    daily.index=pd.to_datetime(daily.index)
+    total=float(daily.to_numpy().sum())
+    if len(rows)!=meta['transaction_count'] or abs(total-meta['gross_expenses'])>0.005 or days!=meta['covered_days']:
+        raise ValueError('Household totals do not match the verified study')
+    scores,errors,audit,future,training=evaluate(daily)
+    if len(audit)!=meta['test_windows'] or training!=meta['training_examples']:
+        raise ValueError('Household model boundaries do not match the verified study')
+    result=dict(schema_version=1,meta=dict(meta),transactions=transactions,metrics=records(scores),
+        errors=records(errors),audit=records(audit),forecasts=records(future.rename_axis('category').reset_index()))
+    result['meta']['label']='My household budget - saved statements'
+    result['meta']['hosting_storage']='Private Render secret file; restored on restart'
+    return result
+
+
 def create_app(database_path=None):
     path = Path(database_path or os.environ.get('DEMO_DATABASE_PATH', ROOT / 'data/public-demo/battle.db'))
-    result = latest_result(path)
-    if result is None:
-        save_result(analyze({'mode': 'demo'}), path)
+    seed_path=Path(os.environ.get('HOUSEHOLD_SNAPSHOT_PATH','/etc/secrets/household-study.b64'))
+    household_mode=seed_path.exists()
+    if household_mode:
+        # Never fall back to demo data when a configured household seed is invalid.
+        result=load_household_snapshot(seed_path)
+    else:
         result = latest_result(path)
-    # Public database is separate; refuse to serve even a mistaken user-data snapshot.
-    if result['meta'].get('synthetic') is not True or result['meta'].get('source') != 'demo':
-        raise RuntimeError('Public hosting requires a synthetic demo database')
+        if result is None:
+            save_result(analyze({'mode': 'demo'}), path)
+            result = latest_result(path)
+        if result['meta'].get('synthetic') is not True or result['meta'].get('source') != 'demo':
+            raise RuntimeError('Public hosting requires a synthetic demo database')
 
     upload_lock = threading.BoundedSemaphore(1)
 
@@ -133,6 +200,8 @@ def create_app(database_path=None):
             finally:
                 upload_lock.release()
         if route == '/api/analyze' and method == 'POST':
+            if household_mode:
+                return reply('403 Forbidden', {'error':'The saved household study stays active. Uploads are analyzed separately.'})
             try:
                 length = int(environ.get('CONTENT_LENGTH', '0'))
                 if not 0 < length <= 1024:
@@ -147,9 +216,14 @@ def create_app(database_path=None):
         if method not in {'GET', 'HEAD'}:
             return reply('405 Method Not Allowed', {'error': 'Method not allowed'})
         if route == '/api/health':
-            return reply('200 OK', {'status': 'ready', 'schema_version': 1, 'public_demo': True})
+            return reply('200 OK', {'status': 'ready', 'schema_version': 1, 'public_demo': not household_mode})
         if route == '/api/runs/latest':
             return reply('200 OK', result)
+        if household_mode and route == '/demo-data.js':
+            content=('window.BATTLE_DEMO = '+json.dumps(result,allow_nan=False)+';').encode()
+            return reply('200 OK',content,'application/javascript; charset=utf-8')
+        if household_mode and route == '/demo-transactions.csv':
+            return reply('404 Not Found', {'error':'Not found'})
         name = 'index.html' if route == '/' else route.removeprefix('/')
         if name not in PUBLIC_FILES:
             return reply('404 Not Found', {'error': 'Not found'})
@@ -166,12 +240,20 @@ def create_app(database_path=None):
             text = text.replace('Add checked transactions to see your spending and forecasts.', 'Try fictional demo or upload a personal budget or supported statements for temporary analysis.')
             # document-review.js is included by the page template.
             content = text.encode()
+        if household_mode and name.endswith('.html'):
+            import re
+            text=content.decode()
+            text=re.sub(r'<button[^>]*id="run-demo"[^>]*>.*?</button>','',text)
+            text=text.replace('Try fictional demo or upload','Upload')
+            text=text.replace('id="eb-concept"','id="eb-concept" style="visibility:hidden"')
+            text=text.replace('</body>','<script>if(window.BATTLE_DEMO?.meta?.source==="real_statement_pipeline")document.getElementById("eb-concept").style.visibility="visible";</script></body>')
+            content=text.encode()
         return reply('200 OK', content, (mimetypes.guess_type(name)[0] or 'application/octet-stream') + '; charset=utf-8')
     return app
 
 
 def _unprotected_application(environ, start_response):
-    # Initialized once by the process, including seeded synthetic SQLite storage.
+    # Initialize once after authentication; private data comes only from Render configuration.
     global _application
     if _application is None:
         with _initialization_lock:
