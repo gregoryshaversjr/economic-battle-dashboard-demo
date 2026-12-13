@@ -102,7 +102,7 @@ def load_household_snapshot(path):
     if len(decoded) > 2_000_000:
         raise ValueError('Private household configuration is too large')
     seed = json.loads(decoded)
-    if seed.get('version') != 1 or not isinstance(seed.get('meta'), dict):
+    if seed.get('version') not in {1,2} or not isinstance(seed.get('meta'), dict):
         raise ValueError('Invalid private household configuration')
     meta = seed['meta']
     if meta.get('synthetic') is not False or meta.get('source') != 'real_statement_pipeline':
@@ -135,11 +135,44 @@ def load_household_snapshot(path):
     total=float(daily.to_numpy().sum())
     if len(rows)!=meta['transaction_count'] or abs(total-meta['gross_expenses'])>0.005 or days!=meta['covered_days']:
         raise ValueError('Household totals do not match the verified study')
-    scores,errors,audit,future,training=evaluate(daily)
-    if len(audit)!=meta['test_windows'] or training!=meta['training_examples']:
-        raise ValueError('Household model boundaries do not match the verified study')
-    result=dict(schema_version=1,meta=dict(meta),transactions=transactions,metrics=records(scores),
-        errors=records(errors),audit=records(audit),forecasts=records(future.rename_axis('category').reset_index()))
+    if seed['version']==2:
+        # Preserve the verified study outputs across library/platform changes.
+        # Reproduction and new uploads still run the forecasting implementation.
+        saved=seed['results']
+        json.dumps(saved,allow_nan=False)
+        models={'Recent average','Linear regression','Random forest'}
+        expected=set(categories)|{'Household total'}
+        for key in ['metrics','errors','audit','forecasts']:
+            if not isinstance(saved.get(key),list) or not saved[key]:
+                raise ValueError('Missing verified study outputs')
+        forecasts=saved['forecasts']
+        if len(forecasts)!=len(expected) or {v['category'] for v in forecasts}!=expected:
+            raise ValueError('Forecast categories do not match the household study')
+        household=next(v for v in forecasts if v['category']=='Household total')
+        for model in models:
+            if any(not isinstance(v.get(model),(int,float)) or v[model]<0 for v in forecasts):
+                raise ValueError('Invalid saved forecast')
+            if abs(sum(v[model] for v in forecasts if v['category']!='Household total')-household[model])>0.00001:
+                raise ValueError('Saved household forecast does not match its categories')
+        metric_pairs={(v['model'],v['category']) for v in saved['metrics']}
+        if metric_pairs!={(m,c) for m in models for c in expected} or len(saved['metrics'])!=len(metric_pairs):
+            raise ValueError('Invalid saved model metrics')
+        audit=saved['audit']
+        if len(audit)!=meta['test_windows']:
+            raise ValueError('Invalid saved evaluation windows')
+        for row in audit:
+            if pd.Timestamp(row['last_training_target_end'])>=pd.Timestamp(row['origin']):
+                raise ValueError('Saved training boundaries include future data')
+        if len(saved['errors'])!=len(audit)*len(models)*len(expected):
+            raise ValueError('Invalid saved forecast errors')
+        result=dict(schema_version=1,meta=dict(meta),transactions=transactions,**saved)
+        result['meta']['result_basis']='Verified saved study results; not recalculated on website startup'
+    else:
+        scores,errors,audit,future,training=evaluate(daily)
+        if len(audit)!=meta['test_windows'] or training!=meta['training_examples']:
+            raise ValueError('Household model boundaries do not match the verified study')
+        result=dict(schema_version=1,meta=dict(meta),transactions=transactions,metrics=records(scores),
+            errors=records(errors),audit=records(audit),forecasts=records(future.rename_axis('category').reset_index()))
     result['meta']['label']='My household budget - saved statements'
     result['meta']['hosting_storage']='Private Render secret file; restored on restart'
     return result

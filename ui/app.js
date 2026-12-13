@@ -193,6 +193,7 @@
     }
   }
   function refreshOverview() {
+    if(data.meta.synthetic===false) root.style.visibility='visible';
     if(data.meta.source==='budget_pdf') {root.querySelector('.top>.tag').textContent='YOUR BUDGET';return;}
     root.querySelector('.top>.tag').textContent = data.meta.synthetic ? 'FICTIONAL DEMO' : (data.meta.source==='real_statement_pipeline'?'YOUR STATEMENTS · REVIEW NEEDED':'YOUR TRANSACTIONS');
     const summary = root.querySelector('#command-view .summaries');
