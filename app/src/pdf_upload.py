@@ -48,12 +48,18 @@ def analyze_pdfs(payload):
                     if total_pages > 60:
                         raise ValueError('Choose no more than 60 PDF pages in total.')
                     text = pdf.pages[0].extract_text() or ''
+                    full_text = '\n'.join(page.extract_text() or '' for page in pdf.pages)
                 if 'Account number:' in text and 'Beginning balance on ' in text:
                     rows, checks, spans, issues = read_boa(path, accounts)
                 elif 'days in Billing Cycle' in text and 'Previous Balance' in text:
                     rows, checks, spans, issues = read_capital(path)
+                elif 'budget' in full_text.lower():
+                    if len(files)!=1:
+                        raise ValueError('Upload one personal budget PDF at a time; do not mix it with bank statements.')
+                    from .budget_pdf import parse_budget
+                    return parse_budget(full_text,payload.get('budget_month'))
                 else:
-                    raise ValueError('Unsupported PDF layout. Use text-based Bank of America checking or Capital One statements. Budget summaries and scanned PDFs are not supported.')
+                    raise ValueError('Unsupported PDF layout. Use text-based Bank of America checking or Capital One statements. For a personal budget, include a Budget heading, labeled amounts and choose a budget month. Scanned PDFs are not supported.')
             except ValueError:
                 raise
             except Exception:

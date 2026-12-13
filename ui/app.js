@@ -9,7 +9,7 @@
   const dateLabel = value => new Date(value + 'T00:00:00Z').toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'});
   const coverageLabel = () => dateLabel(data.meta.coverage_start) + ' – ' + dateLabel(data.meta.coverage_end);
   const forecastLabel = () => dateLabel(data.meta.forecast_start) + ' – ' + dateLabel(data.meta.forecast_end);
-  const datasetNotice = () => data.meta.synthetic ? 'Sample data: fictional transactions. These results do not show how well forecasts work for your finances.' : 'Your statements: some categories still need review. No live bank connection.';
+  const datasetNotice = () => data.meta.source==='budget_pdf'?'Your monthly plan: review extracted amounts. This is not historical spending or a tested forecast.':data.meta.synthetic ? 'Sample data: fictional transactions. These results do not show how well forecasts work for your finances.' : 'Your statements: some categories still need review. No live bank connection.';
   const datasetLabel = () => data.meta.synthetic ? 'Sample data · fictional transactions' : 'Your statements · review needed';
   const models = ['Recent average', 'Linear regression', 'Random forest'];
   const keys = {baseline: models[0], linear: models[1], forest: models[2]};
@@ -125,7 +125,27 @@
     if(data.meta.source==='real_statement_pipeline' && key==='details') text += ' Included accounts: '+data.meta.scope+'. These are saved statements; forecast dates may be in the past.';
     return title('DATA', heading, description) + `<section class="panel"><p>${escape(text)}</p></section>`;
   }
+  function budgetView(next) {
+    const m=data.meta, rows=data.budget_rows;
+    document.getElementById('command-view').hidden=true;
+    const detail=document.getElementById('detail-view');detail.hidden=false;
+    const amounts=rows.map(r=>`<div class="row"><span>${escape(r.label)}<small>${escape(r.kind)} / ${escape(r.category)}</small></span><span>${money(r.amount)}</span></div>`).join('');
+    detail.innerHTML=title('BUDGET','Your monthly budget',m.budget_month+' · Planned amounts, not actual transactions')+
+      cards([['Planned income',money(m.income),'Monthly budget'],['Planned spending',money(m.gross_expenses),'Monthly budget'],['Unallocated income',money(m.remaining),'Income minus planned spending']])+
+      '<section class="panel"><h2>Budget breakdown</h2><label>Search budget lines<input id="budget-search" type="search"></label><div id="budget-lines">'+amounts+'</div></section>'+
+      '<section class="panel"><h2>Adjust your monthly plan</h2><label>Extra planned income ($)<input id="budget-extra-income" type="number" min="0" step="0.01" value="0"></label><label>Extra planned spending ($)<input id="budget-extra-expense" type="number" min="0" step="0.01" value="0"></label><p id="budget-plan-result" aria-live="polite"></p></section>'+
+      '<section class="panel"><h2>14-day planning allocation</h2><p>'+money(m.gross_expenses*14/m.covered_days)+' if spending is spread evenly across this month. This is a prorated budget, not a machine-learning forecast or a bill schedule.</p></section>'+
+      '<section class="panel"><h2>Review your data</h2><p>Check the month, income, labels and amounts above. Budget PDFs have no transaction history, so transaction search, model comparisons and measured forecast accuracy do not apply. Upload actual statements for those features. To change a budget, correct the PDF and upload it again.</p><a href="import.html">Upload another PDF or clear results</a></section>';
+    root.querySelectorAll('[data-view]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.view===next)));
+    const searchInput=document.getElementById('budget-search');
+    searchInput.addEventListener('input',()=>{const q=searchInput.value.toLowerCase();document.querySelectorAll('#budget-lines .row').forEach(row=>row.hidden=!row.textContent.toLowerCase().includes(q));});
+    const updatePlan=()=>{const i=document.getElementById('budget-extra-income'),e=document.getElementById('budget-extra-expense');document.getElementById('budget-plan-result').textContent=i.checkValidity()&&e.checkValidity()?'Planned remaining income: '+money((Math.round(m.remaining*100)+Math.round(Number(i.value)*100)-Math.round(Number(e.value)*100))/100)+' (scenario only).':'Enter nonnegative amounts with at most two decimal places.';};
+    ['budget-extra-income','budget-extra-expense'].forEach(id=>document.getElementById(id).addEventListener('input',updatePlan));updatePlan();
+    status.textContent='Your uploaded budget - temporary planned amounts in this tab.';
+  }
   function navigate(next, updateHistory=true) {
+    if (!importPage && data.meta.source==='budget_pdf') {view=next;budgetView(next);if(updateHistory)history.pushState(null,'','#'+next);return;}
+
     if (importPage) {
       view='import';
       document.getElementById('command-view').hidden=true;
@@ -148,6 +168,7 @@
     }
   }
   function refreshOverview() {
+    if(data.meta.source==='budget_pdf') {root.querySelector('.top>.tag').textContent='YOUR BUDGET';return;}
     root.querySelector('.top>.tag').textContent = data.meta.synthetic ? 'SAMPLE DATA' : (data.meta.source==='real_statement_pipeline'?'YOUR STATEMENTS · REVIEW NEEDED':'YOUR TRANSACTIONS');
     const summary = root.querySelector('#command-view .summaries');
     summary.innerHTML = cards([
@@ -187,13 +208,13 @@
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || 'The analysis could not finish.');
       if (result.schema_version!==1 || !result.meta || !['transactions','metrics','errors','audit','forecasts'].every(key=>Array.isArray(result[key]))) throw new Error('Unsupported result format; expected schema version 1.');
-      if (result.meta.source==='pdf_upload') sessionStorage.setItem('pdf-analysis',JSON.stringify(result));
+      if (['pdf_upload','budget_pdf'].includes(result.meta.source)) sessionStorage.setItem('pdf-analysis',JSON.stringify(result));
       else sessionStorage.removeItem('pdf-analysis');
       data=result; planEntries=[]; page=1; search=''; kind='All types';
       refreshOverview(); navigate(view,false);
       if (root.querySelector('#csv-import')) root.querySelector('#csv-import').open=false;
       status.setAttribute('role','status');
-      status.textContent=datasetLabel()+(restore?' · Loaded saved results · ':' · Results ready · ')+data.meta.transaction_count+' transactions · '+data.meta.covered_days+' days of statements · '+data.meta.test_windows+' periods tested.'+(data.meta.excluded_outside_coverage?' '+data.meta.excluded_outside_coverage+' rows excluded outside statement dates.':'');
+      status.textContent=data.meta.source==='budget_pdf'?'Budget ready · '+data.budget_rows.length+' labeled amounts · '+data.meta.budget_month+' · Planned spending '+money(data.meta.gross_expenses):datasetLabel()+(restore?' · Loaded saved results · ':' · Results ready · ')+data.meta.transaction_count+' transactions · '+data.meta.covered_days+' days of statements · '+data.meta.test_windows+' periods tested.'+(data.meta.excluded_outside_coverage?' '+data.meta.excluded_outside_coverage+' rows excluded outside statement dates.':'');
     } catch(error) {
       status.setAttribute('role','alert');
       const message=error.name==='AbortError'?'Analysis timed out.':error instanceof TypeError?(apiBase?'The local service is not running. Start the local application, then retry.':'The demo service is unavailable. Please retry shortly.'):error.message;
@@ -212,7 +233,7 @@
       const encoded=await Promise.all(files.map(file=>new Promise((resolve,reject)=>{
         const reader=new FileReader();reader.onload=()=>resolve({data:String(reader.result).split(',')[1]});reader.onerror=()=>reject(Error('File could not be read.'));reader.readAsDataURL(file);
       })));
-      await runAnalysis({mode:'pdf',files:encoded,confirmed:root.querySelector('#pdf-confirm').checked});
+      await runAnalysis({mode:'pdf',files:encoded,budget_month:root.querySelector('#budget-month')?.value,confirmed:root.querySelector('#pdf-confirm').checked});
     } catch(error) {status.textContent=error.message;}
   });
   root.querySelector('#clear-pdf')?.addEventListener('click',()=>{sessionStorage.removeItem('pdf-analysis');location.href='import.html';});
@@ -239,7 +260,7 @@
   window.addEventListener('hashchange',()=>navigate(screenFromHash(),false));
   let uploaded=null;
   try { uploaded=JSON.parse(sessionStorage.getItem('pdf-analysis')); } catch {}
-  if (uploaded?.meta?.source==='pdf_upload') {data=uploaded;refreshOverview();navigate(view,false);status.textContent='Your uploaded statements - temporary results in this tab. Review categories.';}
+  if (['pdf_upload','budget_pdf'].includes(uploaded?.meta?.source)) {data=uploaded;refreshOverview();navigate(view,false);status.textContent=data.meta.source==='budget_pdf'?'Your uploaded budget - temporary planned amounts in this tab.':'Your uploaded statements - temporary results in this tab. Review categories.';}
   if (!importPage && !uploaded) {
     fetch(apiBase+'/api/runs/latest',{signal:AbortSignal.timeout(5000)})
       .then(response=>response.ok?response.json():null)
