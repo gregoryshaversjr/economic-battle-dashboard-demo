@@ -45,7 +45,7 @@ jobs:
           gunicorn --config app/gunicorn.conf.py inference_app:application &
           server_pid=$!
           trap 'kill "$server_pid"' EXIT
-          python scripts/smoke_inference.py --url http://127.0.0.1:8080 --version "$MODEL_VERSION"
+          python scripts/smoke_inference.py --url http://127.0.0.1:8080 --version "$MODEL_VERSION" --revision "$GITHUB_SHA"
       - name: Upload test report
         if: always()
         uses: actions/upload-artifact@v4
@@ -60,11 +60,11 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - name: Build runtime image with a versioned fictional model
-        run: docker build --file Dockerfile.inference --build-arg MODEL_VERSION=ci-${{ github.sha }} --build-arg CODE_REVISION=${{ github.sha }} --tag forecasting-app:ci .
-      - name: Run image and check predictions and model identity
+        run: docker build --file Dockerfile.inference --build-arg MODEL_VERSION=ci-${{ github.sha }} --build-arg RENDER_GIT_COMMIT=${{ github.sha }} --tag forecasting-app:ci .
+      - name: Check predictions with the proposed hosting resource limits
         run: |
-          docker run --detach --name forecasting-ci --publish 127.0.0.1:8080:8080 forecasting-app:ci
-          python3 scripts/smoke_inference.py --url http://127.0.0.1:8080 --version ci-${{ github.sha }}
+          docker run --detach --name forecasting-ci --memory 512m --memory-swap 512m --cpus 0.5 --env PORT=10000 --env OPENBLAS_NUM_THREADS=1 --env OMP_NUM_THREADS=1 --publish 127.0.0.1:8080:10000 forecasting-app:ci
+          python3 scripts/smoke_inference.py --url http://127.0.0.1:8080 --version ci-${{ github.sha }} --revision ${{ github.sha }}
       - name: Container logs and cleanup
         if: always()
         run: |

@@ -14,12 +14,12 @@ Checked locally on December 16, 2026, using a newly created Python 3.11 environm
 | HTTP smoke checks | Readiness, version identity, repeated identical predictions, dashboard snapshot, and rejection of a different dataset ID passed |
 | Workflow file | YAML parsed; triggers, read-only permissions, and test-before-Docker job dependency checked |
 | Docker image build/run | **Not executed locally: Docker is not installed** |
-| GitHub-hosted Actions run | **Not executed: GitHub-hosted verification is pending on this review branch** |
+| GitHub-hosted Actions run | **Passed** on merged main commit `161a866f5e5f304ade52fff0508fdb9183cd58e1`: [run #2](https://github.com/gregoryshaversjr/economic-battle-dashboard-demo/actions/runs/49954101984), including Docker build and container HTTP checks |
 
 The full suite reported 20 existing scikit-learn column-vector warnings from legacy single-category household-hosting fixtures. There were no failed or skipped tests in the final run. Early sandboxed HTTP checks could not bind local sockets; the final suite ran with localhost socket access and passed.
 
 The saved fictional release has dataset SHA-256 `e7ae2434164c85d92baa0856a7ed5a4d6bccd0ddc2763567cb665cb97d2aa26f`, training cutoff September 30, 2026, and forecast dates October 1-14, 2026. These are fictional demonstration dates, not a new real-household accuracy result. The manifest records an uncommitted workspace because this development copy is not yet a Git repository.
 
-The runtime's default configuration and container use `inference_app:application`. The original analysis/backtesting entry points are retained as legacy tools and still fit models when explicitly used. Public serving intentionally accepts only fictional releases; authenticated private model serving, new real-data evaluation, monitoring, automatic deployment and measured load testing are outside this milestone.
+The prediction-service configuration and `Dockerfile.inference` use `inference_app:application`. The original analysis/backtesting entry points are retained as legacy tools and still fit models when explicitly used. Public serving intentionally accepts only fictional releases; authenticated private model serving, new real-data evaluation, monitoring, automatic deployment and measured load testing are outside this milestone.
 
-The GitHub workflow is configured to run the tests, train a fictional release, build the Docker image, run it, and execute HTTP smoke checks. Its presence and YAML validation do not establish that those Linux/container steps have passed. Push this folder as the repository root to obtain that evidence before claiming a successful GitHub Actions/Docker run on the resume.
+The linked post-merge run passed 109 Python tests and 5 JavaScript checks, trained the fictional release, built the Docker image, ran it, and passed HTTP smoke checks. The local Docker limitation above remains historical context. Deployment preparation and the estimated hosting cost are documented in [DEPLOYMENT.md](DEPLOYMENT.md); creating a hosted service remains a separate step requiring approval of the provider total.

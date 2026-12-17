@@ -9,8 +9,9 @@ FROM base AS trainer
 COPY app/src ./app/src
 COPY app/train_model.py ./app/train_model.py
 ARG MODEL_VERSION=demo-v1
-ARG CODE_REVISION=uncommitted-workspace
-RUN CODE_REVISION="${CODE_REVISION}" python app/train_model.py --demo --model-dir /opt/models \
+ARG CODE_REVISION
+ARG RENDER_GIT_COMMIT
+RUN CODE_REVISION="${CODE_REVISION:-${RENDER_GIT_COMMIT:-uncommitted-workspace}}" python app/train_model.py --demo --model-dir /opt/models \
     --version "${MODEL_VERSION}" --dataset-id synthetic-demo
 
 # The runtime contains the published release, not the training command.
