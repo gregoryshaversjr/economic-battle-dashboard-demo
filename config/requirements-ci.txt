@@ -1,0 +1,4 @@
+-r requirements-serving.txt
+pytest==9.2.0
+pdfplumber==0.11.11
+reportlab==5.1.3

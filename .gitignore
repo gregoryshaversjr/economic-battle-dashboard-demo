@@ -5,6 +5,7 @@ data/raw/
 data/processed/
 data/results/private/
 *.pdf
+!tests/fixtures/**/*.pdf
 .local-server/
 
 # Local financial database and SQLite sidecars
@@ -31,3 +32,6 @@ docs/*.zip
 # Real aggregate inputs/results are for the private course submission only.
 data/course/
 data/results/
+# Production model releases are generated locally or during the image build.
+models/
+test-results/
