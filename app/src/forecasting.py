@@ -10,6 +10,13 @@ LOOKBACK = 28
 MIN_TRAINING = 30
 MIN_WINDOWS = 3
 MODELS = ("Recent average", "Linear regression", "Random forest")
+FEATURE_SCHEMA_VERSION = 1
+
+
+def feature_names(categories):
+    """Ordered schema shared by artifact publication and serving validation."""
+    return [f'{category}:mean_{window}d' for window in (7, 14, 28)
+            for category in categories] + ['day', 'day_of_week', 'first_half']
 
 
 def training_origins(origin):
@@ -83,17 +90,31 @@ def _category_feature_indices(category_idx, n_categories):
     ]
 
 
-def predict(daily, origin):
-    X_train, y_train, x_pred, origins = _training_matrices(daily, origin)
+def validate_daily(daily):
+    """Require complete, ordered daily totals and finite expense magnitudes."""
+    if not isinstance(daily, pd.DataFrame) or daily.empty or daily.shape[1] == 0:
+        raise ValueError('Provide a nonempty daily totals table')
+    if not isinstance(daily.index, pd.DatetimeIndex) or daily.index.tz is not None:
+        raise ValueError('Daily totals require timezone-free calendar dates')
+    expected = pd.date_range(daily.index[0], periods=len(daily), freq='D')
+    if not daily.index.equals(expected) or not daily.index.equals(daily.index.normalize()):
+        raise ValueError('Daily dates must be unique, ordered and continuous')
+    if not daily.columns.is_unique or any(not isinstance(c, str) or not c.strip() for c in daily.columns):
+        raise ValueError('Category names must be nonempty unique strings')
+    if any(not pd.api.types.is_numeric_dtype(d) or pd.api.types.is_bool_dtype(d) for d in daily.dtypes):
+        raise ValueError('Daily totals must be numeric amounts')
+    values = daily.to_numpy(dtype=float)
+    if not np.isfinite(values).all() or (values < 0).any():
+        raise ValueError('Daily totals must be finite nonnegative amounts')
 
-    recent_avg = np.clip(
-        daily.iloc[origin - HORIZON : origin].mean().to_numpy(dtype=float) * HORIZON,
-        0.0,
-        None,
-    )
 
+def train_models(daily, origin=None):
+    """Fit the baseline/OLS/forest bundle offline using labels before origin."""
+    validate_daily(daily)
+    origin = len(daily) if origin is None else origin
+    X_train, y_train, _, origins = _training_matrices(daily, origin)
     n_categories = len(daily.columns)
-    linear_pred = np.empty(n_categories, dtype=float)
+    linear_models = []
     for category_idx in range(n_categories):
         columns = _category_feature_indices(category_idx, n_categories)
         linear_model = Pipeline(
@@ -103,8 +124,7 @@ def predict(daily, origin):
             ]
         )
         linear_model.fit(X_train[:, columns], y_train[:, category_idx])
-        linear_pred[category_idx] = float(linear_model.predict(x_pred[:, columns])[0])
-    linear_pred = np.clip(linear_pred, 0.0, None)
+        linear_models.append(linear_model)
 
     forest_model = RandomForestRegressor(
         n_estimators=80,
@@ -113,14 +133,52 @@ def predict(daily, origin):
         random_state=42,
     )
     forest_model.fit(X_train, y_train)
-    forest_pred = np.clip(forest_model.predict(x_pred)[0], 0.0, None)
+    return {
+        'format_version': 1,
+        'categories': list(daily.columns),
+        'training_end': daily.index[origin - 1].date().isoformat(),
+        'training_examples': len(origins),
+        'linear_models': linear_models,
+        'forest_model': forest_model,
+    }
+
+
+def predict_fitted(bundle, daily, origin=None):
+    """Predict with an already fitted bundle; never fit or update an estimator."""
+    validate_daily(daily)
+    origin = len(daily) if origin is None else origin
+    categories = bundle['categories']
+    if set(daily.columns) != set(categories):
+        raise ValueError('Daily categories must match the trained model')
+    daily = daily.reindex(columns=categories)
+    if not LOOKBACK <= origin <= len(daily):
+        raise ValueError(f'Provide at least {LOOKBACK} days before the forecast origin')
+    if daily.index[origin - 1] < pd.Timestamp(bundle['training_end']):
+        raise ValueError('Forecast history cannot end before the model training cutoff')
+    x_pred = features(daily, origin).reshape(1, -1)
+    n_categories = len(categories)
+    linear_pred = np.array([
+        float(model.predict(x_pred[:, _category_feature_indices(i, n_categories)])[0])
+        for i, model in enumerate(bundle['linear_models'])
+    ])
+    linear_pred = np.clip(linear_pred, 0.0, None)
+    forest_pred = np.clip(bundle['forest_model'].predict(x_pred)[0], 0.0, None)
+    recent_avg = np.clip(daily.iloc[origin - HORIZON:origin].mean().to_numpy(dtype=float) * HORIZON, 0.0, None)
 
     predictions = {
         "Recent average": pd.Series(recent_avg, index=daily.columns, dtype=float),
         "Linear regression": pd.Series(linear_pred, index=daily.columns, dtype=float),
         "Random forest": pd.Series(forest_pred, index=daily.columns, dtype=float),
     }
-    return predictions, len(origins)
+    return predictions, bundle['training_examples']
+
+
+def predict(daily, origin):
+    """Legacy offline train-and-predict helper used by chronological backtests.
+
+    The production API uses predict_fitted with a persisted bundle instead.
+    """
+    return predict_fitted(train_models(daily, origin), daily, origin)
 
 
 def linear_diagnostics(daily, origin):

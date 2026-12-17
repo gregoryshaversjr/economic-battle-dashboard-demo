@@ -1,0 +1,17 @@
+# Allowlist build inputs so datasets, models and databases stay out of context.
+**
+!Dockerfile.inference
+!config/
+!config/requirements-serving.txt
+!app/
+!app/src/
+!app/src/*.py
+!app/train_model.py
+!app/inference_app.py
+!app/gunicorn.conf.py
+!ui/
+!ui/index.html
+!ui/styles.css
+!ui/app.js
+!ui/forecast-plan.js
+!ui/document-review.js
