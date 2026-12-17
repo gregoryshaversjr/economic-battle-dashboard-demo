@@ -17,6 +17,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--url', required=True)
     parser.add_argument('--version', required=True)
+    parser.add_argument('--revision', help='Expected training source revision, when known')
     args = parser.parse_args()
     for attempt in range(30):
         try:
@@ -34,7 +35,10 @@ def main():
     assert first['model_version'] == args.version
     assert first['forecast_start'] == '2026-10-01'
     assert any(row['category'] == 'Household total' for row in first['forecasts'])
-    assert request(args.url, '/api/model')['model_version'] == args.version
+    manifest = request(args.url, '/api/model')
+    assert manifest['model_version'] == args.version
+    if args.revision:
+        assert manifest['code_revision'] == args.revision
     assert request(args.url, '/api/runs/latest')['model']['model_version'] == args.version
     try:
         request(args.url, '/api/predict', {'dataset_id': 'different-household'})

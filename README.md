@@ -116,3 +116,7 @@ docker run --rm -p 127.0.0.1:8080:8080 forecasting-app:demo-v1
 It uses read-only repository permissions and needs no cloud credentials or registry secrets. It does not push images or deploy a website. Full training stays outside prediction requests; a small, deterministic fictional training run is appropriate for this CI milestone. Larger real-data training should have its own workflow later.
 
 See `docs/VERIFICATION.md` for recorded local and GitHub-hosted verification. The existing `RELEASE_MANIFEST.json` describes the earlier hosted release, not this new prediction-service image.
+
+## Prepared API deployment
+
+`deploy/render.forecasting.yaml` describes a separate fictional forecasting API with manual deploys, one instance, an explicit model version, and readiness checks. It has not been applied. Read [the cost estimate and deployment procedure](docs/DEPLOYMENT.md) before approving resource creation. The existing root `render.yaml` continues to describe the hosted dashboard.

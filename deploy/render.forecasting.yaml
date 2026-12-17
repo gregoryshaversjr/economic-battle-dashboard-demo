@@ -1,0 +1,32 @@
+# yaml-language-server: $schema=https://render.com/schema/render.yaml.json
+# Preparation only. Obtain approval of the provider total before applying.
+# Published compute price checked 2026-12-16: USD 7/month, plus usage/tax.
+previews:
+  generation: "off"
+
+services:
+  - type: web
+    name: economic-battle-forecast-api
+    runtime: docker
+    repo: https://github.com/gregoryshaversjr/economic-battle-dashboard-demo
+    branch: main
+    region: virginia
+    plan: 0.5c-512mb
+    numInstances: 1
+    autoDeployTrigger: "off"
+    previews:
+      generation: "off"
+    dockerfilePath: ./Dockerfile.inference
+    dockerContext: .
+    healthCheckPath: /api/ready
+    envVars:
+      - key: PORT
+        value: "10000"
+      - key: MODEL_DIR
+        value: /opt/models
+      - key: MODEL_VERSION
+        value: forecast-demo-v1
+      - key: OPENBLAS_NUM_THREADS
+        value: "1"
+      - key: OMP_NUM_THREADS
+        value: "1"
