@@ -1,0 +1,13 @@
+{
+  "service": "economic-battle-forecast-api",
+  "region": "us-east1",
+  "repository": "ml-portfolio",
+  "cpu": "1",
+  "memory": "512Mi",
+  "concurrency": 4,
+  "timeout_seconds": 30,
+  "min_instances": 0,
+  "max_instances": 1,
+  "port": 8080,
+  "dataset_id": "synthetic-demo"
+}
