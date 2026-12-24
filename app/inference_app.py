@@ -7,6 +7,7 @@ import threading
 from urllib.parse import unquote
 
 from src.model_store import ModelRelease
+from src.observability import RequestLog
 
 ROOT = Path(__file__).resolve().parents[1]
 PUBLIC_FILES = {'index.html', 'styles.css', 'app.js', 'forecast-plan.js', 'demo-data.js', 'document-review.js'}
@@ -88,7 +89,7 @@ _application = None
 _lock = threading.Lock()
 
 
-def application(environ, start_response):
+def _serve(environ, start_response):
     """Cache one configured release per worker. Missing/bad artifacts fail closed."""
     global _application
     if _application is None:
@@ -102,3 +103,6 @@ def application(environ, start_response):
                     start_response('503 Service Unavailable', [('Content-Type', 'application/json'), ('Content-Length', str(len(raw)))])
                     return [raw]
     return _application(environ, start_response)
+
+
+application = RequestLog(_serve)

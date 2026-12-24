@@ -1,0 +1,125 @@
+name: Deploy or roll back forecasting on Cloud Run
+
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Release operation
+        type: choice
+        options: [deploy, rollback]
+        default: deploy
+        required: true
+      target_revision:
+        description: Existing Cloud Run revision for rollback
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: forecasting-cloud-run-production
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: cloud-run-production
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+      GCP_RUNTIME_ACCOUNT: ${{ vars.GCP_RUNTIME_ACCOUNT }}
+      OPERATION: ${{ inputs.operation }}
+      TARGET_REVISION: ${{ inputs.target_revision }}
+      PYTHONDONTWRITEBYTECODE: '1'
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - name: Validate configuration and calculate the image name
+        env:
+          WIF_PROVIDER: ${{ vars.GCP_WIF_PROVIDER }}
+          DEPLOY_ACCOUNT: ${{ vars.GCP_DEPLOY_ACCOUNT }}
+        run: |
+          python - <<'PY'
+          import json, os, re, sys
+          sys.path.insert(0, 'scripts')
+          import cloud_run
+          project = os.environ['GCP_PROJECT_ID']
+          cloud_run.validate(project, os.environ['GCP_RUNTIME_ACCOUNT'])
+          if not os.environ['WIF_PROVIDER'] or not os.environ['DEPLOY_ACCOUNT']:
+              raise SystemExit('Configure the cloud-run-production environment variables first')
+          config = cloud_run.CONFIG
+          image = f"{config['region']}-docker.pkg.dev/{project}/{config['repository']}/{config['service']}:{os.environ['GITHUB_SHA']}-{os.environ['GITHUB_RUN_ID']}-{os.environ['GITHUB_RUN_ATTEMPT']}"
+          with open(os.environ['GITHUB_ENV'], 'a') as out:
+              out.write(f"IMAGE_TAG={image}\nMODEL_VERSION=gcp-{os.environ['GITHUB_SHA'][:12]}\nREGISTRY_HOST={config['region']}-docker.pkg.dev\n")
+          PY
+      - uses: actions/setup-node@v4
+        if: inputs.operation == 'deploy'
+        with:
+          node-version: '22'
+      - name: Install and run the regression suite
+        if: inputs.operation == 'deploy'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y tesseract-ocr
+          python -m pip install -r config/requirements-ci.txt
+          python -m pytest -c config/pytest.ini --junitxml=deployment-evidence/tests.xml
+          node --test tests/test_forecast_plan.cjs
+      - name: Build and verify the exact image before authentication or upload
+        if: inputs.operation == 'deploy'
+        run: |
+          docker build --file Dockerfile.inference --build-arg MODEL_VERSION="$MODEL_VERSION" --build-arg CODE_REVISION="$GITHUB_SHA" --tag "$IMAGE_TAG" .
+          docker run --detach --name forecasting-release --memory 512m --memory-swap 512m --cpus 1 --env OPENBLAS_NUM_THREADS=1 --env OMP_NUM_THREADS=1 --publish 127.0.0.1:8080:8080 "$IMAGE_TAG"
+          python scripts/smoke_inference.py --url http://127.0.0.1:8080 --version "$MODEL_VERSION" --revision "$GITHUB_SHA"
+      - uses: google-github-actions/auth@v3
+        with:
+          project_id: ${{ vars.GCP_PROJECT_ID }}
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_ACCOUNT }}
+      - uses: google-github-actions/setup-gcloud@v3
+      - name: Upload the verified image and resolve its immutable digest
+        if: inputs.operation == 'deploy'
+        run: |
+          gcloud auth configure-docker "$REGISTRY_HOST" --quiet
+          docker push "$IMAGE_TAG"
+          IMAGE_DIGEST=$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE_TAG")
+          echo "IMAGE_DIGEST=$IMAGE_DIGEST" >> "$GITHUB_ENV"
+      - name: Refresh federation credentials before the release operation
+        uses: google-github-actions/auth@v3
+        with:
+          project_id: ${{ vars.GCP_PROJECT_ID }}
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_ACCOUNT }}
+      - name: Deploy, verify candidate, promote, and verify the service
+        if: inputs.operation == 'deploy'
+        run: |
+          python scripts/cloud_run.py deploy --project "$GCP_PROJECT_ID" --runtime-account "$GCP_RUNTIME_ACCOUNT" --image "$IMAGE_DIGEST" --source-revision "$GITHUB_SHA" --execute
+      - name: Verify and restore an explicitly selected previous revision
+        if: inputs.operation == 'rollback'
+        run: |
+          python scripts/cloud_run.py rollback --project "$GCP_PROJECT_ID" --runtime-account "$GCP_RUNTIME_ACCOUNT" --target-revision "$TARGET_REVISION" --execute
+      - name: Measure warm inference performance after a verified release
+        if: inputs.operation == 'deploy'
+        run: |
+          SERVICE_URL=$(python -c 'import json; print(json.load(open("deployment-evidence/release.json"))["url"])')
+          python scripts/benchmark_inference.py --url "$SERVICE_URL" --version "$MODEL_VERSION" --requests 20 --concurrency 2 > deployment-evidence/warm-benchmark.json
+      - name: Preserve release and test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cloud-run-${{ github.run_id }}-${{ github.run_attempt }}
+          path: deployment-evidence/
+          if-no-files-found: warn
+      - name: Container cleanup
+        if: always() && inputs.operation == 'deploy'
+        run: |
+          docker logs forecasting-release || true
+          docker rm --force forecasting-release || true

@@ -16,7 +16,8 @@ RUN CODE_REVISION="${CODE_REVISION}" python app/train_model.py --demo --model-di
 # The runtime contains the published release, not the training command.
 FROM base AS runtime
 ARG MODEL_VERSION=demo-v1
-ENV PORT=8080 MODEL_DIR=/opt/models MODEL_VERSION=${MODEL_VERSION}
+ARG CODE_REVISION=uncommitted-workspace
+ENV PORT=8080 MODEL_DIR=/opt/models MODEL_VERSION=${MODEL_VERSION} CODE_REVISION=${CODE_REVISION}
 RUN useradd --uid 10001 --create-home app
 COPY --from=trainer --chown=10001:10001 /opt/models /opt/models
 COPY app/src ./app/src
