@@ -35,3 +35,5 @@ data/results/
 # Production model releases are generated locally or during the image build.
 models/
 test-results/
+deployment-evidence/
+gha-creds-*.json
